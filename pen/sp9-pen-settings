@@ -40,9 +40,12 @@ class Choice:
         self.box.currentIndexChanged.connect(self.changed)
         self.set(value)
         self.box.currentIndexChanged.connect(lambda *_: self.on_change())
+        self.inherit_visible(False)
         self.keys.keySequenceChanged.connect(lambda *_: self.on_change())
         self.app.currentIndexChanged.connect(lambda *_: self.on_change())
         self.cmd.editingFinished.connect(lambda: self.on_change())
+    def inherit_visible(self, vis):
+        self.box.view().setRowHidden(0, not vis)
     def load_apps(self, select=None):
         if self._apps_loaded: return
         self._apps_loaded = True
@@ -97,13 +100,21 @@ class Win(QWidget):
                                 "Trykk på en knapp på pennen – raden som hører til lyser opp. Ingenting utføres mens dette er på."))
         self.learn.toggled.connect(self.learn_toggled); ph.addWidget(self.learn); v.addLayout(ph)
         self.learned = QLabel(); self.learned.setWordWrap(True); self.learned.hide(); v.addWidget(self.learned)
-        c = sp9pen.read_conf(); self.ch, self.rowsw = {}, {}
+        c = self.conf = sp9pen.read_conf(); self.ch, self.rowsw, self.profile, self.loading = {}, {}, "", False
+        pr = QHBoxLayout(); lb = QLabel(t("Applies to:", "Gjelder for:")); f0 = QFont(); f0.setBold(True); lb.setFont(f0); pr.addWidget(lb)
+        self.prof = QComboBox(); self.prof.setMinimumWidth(330); pr.addWidget(self.prof)
+        self.remove = QPushButton(QIcon.fromTheme("list-remove"), t("Remove this app", "Fjern dette programmet")); self.remove.clicked.connect(self.remove_profile)
+        pr.addWidget(self.remove); pr.addStretch(); v.insertLayout(2, pr)
+        self.profhint = hint_label(); v.insertWidget(3, self.profhint)
+        self.addapp = QComboBox(); self.addapp.setEditable(True); self.addapp.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        self.addapp.setMinimumWidth(330); self.addapp.setPlaceholderText(t("Type to search for the app …", "Skriv for å søke etter programmet …"))
+        self.addapp.activated.connect(self.add_profile); self.addapp.hide(); pr.insertWidget(2, self.addapp)
         for title, pre in ((t("Top button (the end of the pen – needs Bluetooth)", "Toppknappen (enden av pennen – trenger Bluetooth)"), ""),
                            (t("Side button (along the pen, near the tip – works without Bluetooth)", "Sideknappen (langs pennen, nær spissen – virker uten Bluetooth)"), "SIDE_")):
             g = QGroupBox(title); l = QGridLayout(g)
             for r, (key, lbl) in enumerate(ROWS):
                 k = pre + key
-                ch = Choice(sp9pen.ACTIONS, c.get(k, "nothing"), "key:"); self.ch[k] = ch; ch.on_change = self.changed
+                ch = Choice([sp9pen.INHERIT] + sp9pen.ACTIONS, c.get(k, "nothing"), "key:"); self.ch[k] = ch; ch.on_change = self.changed
                 test = QPushButton(QIcon.fromTheme("media-playback-start"), t("Try", "Prøv")); test.clicked.connect(lambda _, k=k: self.test(k))
                 name = QLabel(lbl); f = QFont(); f.setBold(True); name.setFont(f)
                 l.addWidget(name, r * 2, 0); l.addWidget(ch.row(), r * 2, 1); l.addWidget(test, r * 2, 2); l.addWidget(ch.hint, r * 2 + 1, 1)
@@ -118,6 +129,8 @@ class Win(QWidget):
         q = QPushButton(t("Close", "Lukk")); q.clicked.connect(self.close); b.addWidget(self.saved); b.addStretch(); b.addWidget(q); v.addLayout(b)
         self.debounce = QTimer(self); self.debounce.setSingleShot(True); self.debounce.setInterval(250); self.debounce.timeout.connect(self.save)
         self.cleanup_kwin()
+        self.fill_profiles(""); self.prof.currentIndexChanged.connect(self.profile_changed)
+        QTimer.singleShot(0, self.find_viddearch)
         self.last = self.read_last()
         self.refresh(); tm = QTimer(self); tm.timeout.connect(self.refresh); tm.start(3000)
         self.poll = QTimer(self); self.poll.timeout.connect(self.check_last)
@@ -165,9 +178,60 @@ class Win(QWidget):
                                                               "Dette virker i programmet du bruker – prøv pennen der."))
             return
         sp9pen.run(a)
-    def changed(self): self.debounce.start()
+    # ---- per-app setups ----
+    def fill_profiles(self, select):
+        self.prof.blockSignals(True); self.prof.clear()
+        self.prof.addItem(QIcon.fromTheme("preferences-desktop"), t("All apps (standard)", "Alle programmer (standard)"), "")
+        for app, name in sorted(sp9pen.apps_in(self.conf).items(), key=lambda x: x[1].lower()):
+            self.prof.addItem(QIcon.fromTheme(self.conf.get(f"APP.{app}.ICON", "application-x-executable")), name + t(" (when open)", " (når det er åpent)"), app)
+        self.prof.addItem(QIcon.fromTheme("list-add"), t("+ Own setup for an app …", "+ Eget oppsett for et program …"), "+add")
+        self.prof.setCurrentIndex(max(self.prof.findData(select), 0)); self.prof.blockSignals(False)
+        self.show_profile(select)
+    def profile_changed(self):
+        p = self.prof.currentData()
+        if p == "+add":
+            self.addapp.clear()
+            for name, icon, path in sp9pen.list_apps(): self.addapp.addItem(QIcon.fromTheme(icon), name, (path, icon))
+            c = QCompleter([self.addapp.itemText(i) for i in range(self.addapp.count())]); c.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+            c.setFilterMode(Qt.MatchFlag.MatchContains); self.addapp.setCompleter(c); self.addapp.setCurrentIndex(-1)
+            self.prof.hide(); self.addapp.show(); self.addapp.setFocus(); self.addapp.showPopup(); return
+        self.show_profile(p)
+    def add_profile(self, i):
+        path, icon = self.addapp.itemData(i); name = self.addapp.itemText(i)
+        app = os.path.basename(path).removesuffix(".desktop").lower()
+        self.make_profile(app, name, icon, None)
+        self.addapp.hide(); self.prof.show(); self.fill_profiles(app)
+    def make_profile(self, app, name, icon, preset):
+        self.conf[f"APP.{app}.NAME"] = name; self.conf[f"APP.{app}.ICON"] = icon or "application-x-executable"
+        for k in sp9pen.GESTURES: self.conf[f"APP.{app}.{k}"] = (preset or {}).get(k, "inherit")
+        sp9pen.write_conf(self.conf)
+    def remove_profile(self):
+        p = self.profile
+        if not p: return
+        for k in [k for k in self.conf if k.startswith(f"APP.{p}.")]: del self.conf[k]
+        sp9pen.write_conf(self.conf); self.fill_profiles("")
+    def show_profile(self, p):
+        self.profile, self.loading = p, True
+        for k, ch in self.ch.items():
+            ch.inherit_visible(bool(p)); ch.set(self.conf.get(f"APP.{p}.{k}", "inherit") if p else self.conf.get(k, "nothing"))
+        self.loading = False; self.remove.setVisible(bool(p))
+        name = sp9pen.apps_in(self.conf).get(p, "")
+        self.profhint.setText(t(f"When {name} is in front, the pen uses these choices. “Same as for all apps” keeps the standard choice.",
+                                f"Når {name} er i front, bruker pennen disse valgene. «Samme som for alle programmer» beholder standardvalget.") if p
+                              else t("Used in every app that has no setup of its own.", "Brukes i alle programmer som ikke har et eget oppsett."))
+    def find_viddearch(self):
+        if any("vidde" in a.lower() and "arch" in a.lower() for a in sp9pen.apps_in(self.conf)): return
+        for name, icon, path in sp9pen.list_apps():
+            b = os.path.basename(path).lower()
+            if "viddearch" in b.replace("-", "").replace("_", "") or name.lower().replace(" ", "") == "viddearch":
+                drawing = next(d for k, _, d in PRESETS if k == "drawing")
+                self.make_profile(b.removesuffix(".desktop"), name, icon, drawing); self.fill_profiles(self.profile); return
+    def changed(self):
+        if not self.loading: self.debounce.start()
     def save(self):
-        sp9pen.write_conf({k: ch.value() for k, ch in self.ch.items()})   # the service reloads it by itself – no restart needed
+        pre = f"APP.{self.profile}." if self.profile else ""
+        for k, ch in self.ch.items(): self.conf[pre + k] = ch.value()
+        sp9pen.write_conf(self.conf)   # the service reloads it by itself – no restart needed
         self.saved.setText("✔ " + t("Saved – the pen uses your choices now.", "Lagret – pennen bruker valgene dine nå."))
     def autostart(self, on):
         subprocess.Popen(["systemctl", "--user", "enable" if on else "disable", "--now", "sp9-pen.service"],

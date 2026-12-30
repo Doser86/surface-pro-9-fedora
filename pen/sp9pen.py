@@ -25,6 +25,7 @@ KEYS = [
     ("Alt+F4", t("Close the window", "Lukk vinduet")),
 ]
 # (id, label, hint)
+INHERIT = ("inherit", t("Same as for all apps", "Samme som for alle programmer"), t("Uses the choice from “All apps”.", "Bruker valget fra «Alle programmer»."))
 ACTIONS = [
     ("right-click", t("Right click (opens menus)", "Høyreklikk (åpner menyer)"), t("Clicks where the pen points. If you choose it for 'Press and hold', the button stays held while you move.", "Klikker der pennen peker. Velger du det for «Hold inne», holdes knappen nede mens du beveger pennen.")),
     ("middle-click", t("Middle click (pan/move in drawing and CAD apps)", "Midtklikk (panorer/flytt i tegne- og CAD-programmer)"), t("For 'Press and hold': hold the button and move the pen to pan.", "For «Hold inne»: hold knappen og beveg pennen for å panorere.")),
@@ -46,6 +47,7 @@ ACTIONS = [
     ("nothing", t("Nothing", "Ingenting"), ""),
 ]
 def read_conf():
+    """Flat dict. Global keys: CLICK … SIDE_HOLD. Per-app keys: APP.<app id>.<gesture> (+ APP.<id>.NAME)."""
     d = dict(DEFAULTS)
     try:
         for l in open(CONF):
@@ -56,8 +58,23 @@ def read_conf():
     return d
 
 def write_conf(d):
-    with open(CONF, "w") as f:
+    tmp = CONF + ".tmp"
+    with open(tmp, "w") as f:
         for k in GESTURES: f.write(f"{k}={shlex.quote(d.get(k, 'nothing'))}\n")
+        for k in sorted(k for k in d if k.startswith("APP.")): f.write(f"{k}={shlex.quote(d[k])}\n")
+    os.replace(tmp, CONF)
+
+def apps_in(d):
+    """{app id: display name} of the per-app setups in a config dict."""
+    return {k[4:-5]: v for k, v in d.items() if k.startswith("APP.") and k.endswith(".NAME")}
+
+def action_for(d, gesture, active=()):
+    """The action for a gesture, using the per-app setup of the active window when there is one."""
+    for app, name in apps_in(d).items():
+        if app in active or name.lower().replace(" ", "") in active:
+            v = d.get(f"APP.{app}.{gesture}", "inherit")
+            if v != "inherit": return v
+    return d.get(gesture, "nothing")
 
 # ---- typing keys through a virtual keyboard (uinput) ----
 _ui = None

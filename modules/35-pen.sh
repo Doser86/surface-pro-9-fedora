@@ -4,12 +4,17 @@
 # Also makes remembered Bluetooth devices reconnect by themselves.
 mod_pen() {
   title "Pen buttons"
-  sudo dnf install -y --skip-unavailable python3-pyqt6 python3-evdev playerctl >/dev/null 2>&1
+  sudo dnf install -y --skip-unavailable python3-pyqt6 python3-evdev python3-dbus python3-gobject playerctl >/dev/null 2>&1
   mkdir -p ~/.local/bin ~/.local/share/applications ~/.config/systemd/user
   install -m 755 "$REPO/pen/sp9-pen-action" ~/.local/bin/sp9-pen-action
   install -m 755 "$REPO/pen/sp9-pen-settings" ~/.local/bin/sp9-pen-settings
   install -m 755 "$REPO/pen/sp9-pen-daemon" ~/.local/bin/sp9-pen-daemon
   mkdir -p ~/.local/lib/sp9-pen && install -m 644 "$REPO/pen/sp9pen.py" ~/.local/lib/sp9-pen/sp9pen.py
+  # KWin script: tells the pen service which app is in front (own setups per app, e.g. ViddeArch)
+  rm -rf ~/.local/share/kwin/scripts/sp9-pen-active; mkdir -p ~/.local/share/kwin/scripts
+  cp -r "$REPO/pen/kwin-active" ~/.local/share/kwin/scripts/sp9-pen-active
+  kwriteconfig6 --file kwinrc --group Plugins --key sp9-pen-activeEnabled true
+  gdbus call --session --dest org.kde.KWin --object-path /KWin --method org.kde.KWin.reconfigure >/dev/null 2>&1
   sudo cp "$REPO/pen/70-surface-pen-uaccess.rules" /etc/udev/rules.d/
   sudo udevadm control --reload && sudo udevadm trigger -s input && sudo udevadm trigger -s misc
   # remembered Bluetooth devices (pen, headset …) reconnect by themselves: trust them now and at every boot
@@ -51,6 +56,7 @@ X-KDE-Keywords=pen,stylus,surface,button,penn,knapp,tegnebrett"
   done < <(python3 -I -c 'import sys,os; sys.path.insert(0, os.path.expanduser("~/.local/lib/sp9-pen")); import sp9pen; print("\n".join(sp9pen.stylus_devices()))')
   systemctl --user restart sp9-pen.service; sleep 3
   local log; log=$(journalctl --user -u sp9-pen --since "-10s" --no-pager -o cat)
+  grep -q "per-app setups unavailable" <<<"$log" && warn "Own setups per app are not available: $(grep -m1 'per-app' <<<"$log")"
   if grep -q "side button listening" <<<"$log"; then ok "Side button active (click = right click, hold = pan)"
   else warn "Side button not found yet - touch the screen with the pen once"; fi
   if grep -q "top button listening" <<<"$log"; then ok "Top button active (click = screenshot, double = all windows, hold = search)"

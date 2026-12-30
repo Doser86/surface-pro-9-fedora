@@ -12,7 +12,7 @@ BTN_STYLUS = 331
 HOLD_S, DOUBLE_S = 0.45, 0.30
 NAME = "Surface Slim Pen 2 Keyboard"
 lock = threading.Lock()
-state = {"conf": sp9pen.read_conf(), "mtime": 0.0}
+state = {"conf": sp9pen.read_conf(), "mtime": 0.0, "active": ()}
 for f in (sp9pen.keyboard, sp9pen.mouse):        # create the virtual devices early so the first press is not lost
     try: f()
     except Exception as e: print("virtual device unavailable:", e, flush=True)
@@ -37,7 +37,7 @@ def fire(g, phase="tap"):
                 with open(sp9pen.LAST, "w") as f: f.write(f"{g} {time.time()}\n")
             except OSError: pass
         if learning(): return
-        a = conf().get(g, "nothing")
+        a = sp9pen.action_for(conf(), g, state["active"])
         try:
             if a in sp9pen.BTN and phase in ("down", "up"): sp9pen.mouse_button(a, phase == "down")
             elif phase != "up":
@@ -93,5 +93,35 @@ class Side:
     def single(self, gen):
         if gen == self.gen and self.n == 1: self.n = 0; fire("SIDE_CLICK")
 
+def active_window_service():
+    """KWin script sp9-pen-active tells us which app is in front (for per-app setups such as ViddeArch)."""
+    try:
+        import dbus, dbus.service
+        from dbus.mainloop.glib import DBusGMainLoop
+        from gi.repository import GLib
+        DBusGMainLoop(set_as_default=True)
+        bus = dbus.SessionBus(); name = dbus.service.BusName("no.sp9pen", bus)
+        class Obj(dbus.service.Object):
+            @dbus.service.method("no.sp9pen", in_signature="ss")
+            def Active(self, cls, desk):
+                state["active"] = tuple(x.lower().removesuffix(".desktop") for x in (str(cls), str(desk)) if x)
+        Obj(bus, "/"); print("per-app setups: waiting for the active window from KWin", flush=True)
+        def rerun():   # KWin may have sent the active window before we started – run the script once more
+            try:
+                sc = dbus.Interface(bus.get_object("org.kde.KWin", "/Scripting"), "org.kde.kwin.Scripting")
+                path = os.path.expanduser("~/.local/share/kwin/scripts/sp9-pen-active/contents/code/main.js")
+                sc.unloadScript("sp9-pen-active-now")
+                i = int(sc.loadScript(path, "sp9-pen-active-now"))
+                for obj in (f"/Scripting/Script{i}", f"/{i}"):
+                    try: bus.get_object("org.kde.KWin", obj).run(dbus_interface="org.kde.kwin.Script"); break
+                    except Exception: pass
+            except Exception as e: print("could not ask KWin for the active window:", e, flush=True)
+            return False
+        GLib.timeout_add(500, rerun)
+        GLib.MainLoop().run()
+    except Exception as e:
+        print("per-app setups unavailable:", e, flush=True)
+
+threading.Thread(target=active_window_service, daemon=True).start()
 threading.Thread(target=loop, args=("side button", sp9pen.side_device, Side()), daemon=True).start()
 loop("top button", lambda: by_name(NAME), top)

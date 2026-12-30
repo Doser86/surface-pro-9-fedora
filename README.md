@@ -81,6 +81,9 @@ Pick a **ready-made setup** (everyday use, drawing & CAD, presenting, notes) or 
 - **Side button** (along the pen, near the tip) — the same three choices: **click, click twice, press and hold**,
   with every action above plus **right click**, **middle click** and **left click** (held down while you
   hold the button – handy for panning in drawing and CAD apps). Works without Bluetooth.
+- **Own setup per app** — e.g. ViddeArch: pick *Applies to → + Own setup for an app …*; when that app is in
+  front the pen uses its own choices (*Same as for all apps* keeps the standard one). ViddeArch gets a
+  drawing setup automatically if it is installed. A tiny KWin script reports the active app.
 - **Find the button** — not sure which button is which? Turn it on and press the pen: the matching row
   lights up (nothing is run meanwhile).
 - **Start the pen service when I log in** — on or off.

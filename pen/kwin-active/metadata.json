@@ -1,0 +1,12 @@
+{
+    "KPlugin": {
+        "Id": "sp9-pen-active",
+        "Name": "Surface Pen – active app",
+        "Description": "Tells the Surface Pen service which app is in front, for per-app button setups.",
+        "EnabledByDefault": true,
+        "License": "GPL-2.0-or-later"
+    },
+    "KPackageStructure": "KWin/Script",
+    "X-Plasma-API": "javascript",
+    "X-Plasma-MainScript": "code/main.js"
+}
