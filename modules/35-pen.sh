@@ -3,13 +3,13 @@
 # A small user service reads the pen's button device directly (Meta+F20 / F19 / F18).
 mod_pen() {
   title "Pen top button"
-  sudo dnf install -y --skip-unavailable kdialog playerctl >/dev/null 2>&1
+  sudo dnf install -y --skip-unavailable python3-pyqt6 python3-evdev playerctl >/dev/null 2>&1
   mkdir -p ~/.local/bin ~/.local/share/applications ~/.config/systemd/user
   install -m 755 "$REPO/pen/sp9-pen-action" ~/.local/bin/sp9-pen-action
   install -m 755 "$REPO/pen/sp9-pen-settings" ~/.local/bin/sp9-pen-settings
   install -m 755 "$REPO/pen/sp9-pen-daemon" ~/.local/bin/sp9-pen-daemon
   sudo cp "$REPO/pen/70-surface-pen-uaccess.rules" /etc/udev/rules.d/
-  sudo udevadm control --reload && sudo udevadm trigger -s input
+  sudo udevadm control --reload && sudo udevadm trigger -s input && sudo udevadm trigger -s misc
   cp "$REPO/pen/sp9-pen.service" ~/.config/systemd/user/
   # older versions used desktop shortcuts – remove them so actions never fire twice
   local a
@@ -21,10 +21,10 @@ mod_pen() {
 [Desktop Entry]
 Type=Application
 Name=Surface Pen button
-Comment=Choose what the pen's buttons do
+Comment=Choose what the pen buttons do
 Exec=$HOME/.local/bin/sp9-pen-settings
 Icon=input-tablet
-Categories=Settings;
+Categories=Settings;Utility;
 EOD
   [ -f ~/.config/sp9-pen.conf ] || printf 'CLICK=screenshot\nDOUBLE=overview\nHOLD=krunner\n' > ~/.config/sp9-pen.conf
   kbuildsycoca6 >/dev/null 2>&1
@@ -35,5 +35,5 @@ EOD
   else
     warn "Pen not found yet - pair it in Bluetooth settings (or press its top button once to wake it)"
   fi
-  ok "Change it any time: app menu → 'Surface Pen button'"
+  ok "Choose what every button does: app menu → 'Surface Pen button' (top: click/double/hold, side button, start at login)"
 }

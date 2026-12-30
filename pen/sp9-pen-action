@@ -21,5 +21,6 @@ case "$A" in
   play-pause)   exec playerctl play-pause ;;
   nothing)      exit 0 ;;
   app:*)        exec kioclient exec "${A#app:}" ;;
+  key:*)        exit 0 ;;   # key presses are sent by sp9-pen-daemon itself
   cmd:*)        exec bash -c "${A#cmd:}" ;;
 esac

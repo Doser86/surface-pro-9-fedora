@@ -1,13 +1,51 @@
 #!/usr/bin/python3 -I
 # SPDX-License-Identifier: GPL-2.0-or-later
-# sp9-pen-daemon: listens to the Surface Slim Pen 2 top button (Bluetooth keyboard device) and runs
-# sp9-pen-action. KEY_F20 = click, KEY_F19 = double click, KEY_F18 = press and hold.
-# Reads the device directly, so it does not depend on desktop shortcut settings.
-import glob, os, struct, subprocess, time
+# sp9-pen-daemon: listens to the Surface Slim Pen 2 top button (its Bluetooth keyboard device).
+# KEY_F20 = click, KEY_F19 = double click, KEY_F18 = press and hold.
+# "key:..." choices are typed through a virtual keyboard (uinput); everything else runs sp9-pen-action.
+import glob, os, shlex, struct, subprocess, time
 NAME = "Surface Slim Pen 2 Keyboard"
 EV = struct.Struct("llHHi")
-ACT = {190: "click", 189: "double", 188: "hold"}
+ACT = {190: "CLICK", 189: "DOUBLE", 188: "HOLD"}
+ARG = {"CLICK": "click", "DOUBLE": "double", "HOLD": "hold"}
+CONF = os.path.expanduser("~/.config/sp9-pen.conf")
 ACTION = os.path.expanduser("~/.local/bin/sp9-pen-action")
+MOD = {"CTRL": "KEY_LEFTCTRL", "SHIFT": "KEY_LEFTSHIFT", "ALT": "KEY_LEFTALT", "META": "KEY_LEFTMETA"}
+SPECIAL = {"DEL": "KEY_DELETE", "INS": "KEY_INSERT", "PGUP": "KEY_PAGEUP", "PGDOWN": "KEY_PAGEDOWN",
+           "RETURN": "KEY_ENTER", "ESC": "KEY_ESC", "+": "KEY_KPPLUS", "-": "KEY_MINUS", "=": "KEY_EQUAL"}
+ui = None
+
+def conf():
+    d = {}
+    try:
+        for l in open(CONF):
+            if "=" in l:
+                k, v = l.strip().split("=", 1); d[k] = shlex.split(v)[0] if v else ""
+    except (FileNotFoundError, ValueError):
+        pass
+    return d
+
+def send_keys(seq):
+    global ui
+    try:
+        from evdev import UInput, ecodes as e
+    except ImportError:
+        print("python3-evdev missing", flush=True); return
+    names = []
+    for part in seq.split("+"):
+        p = part.strip().upper()
+        if not p: continue
+        names.append(MOD.get(p) or SPECIAL.get(p) or "KEY_" + p)
+    codes = [getattr(e, n) for n in names if hasattr(e, n)]
+    if not codes: return
+    try:
+        if ui is None: ui = UInput(name="sp9-pen-keys")
+        for c in codes: ui.write(e.EV_KEY, c, 1)
+        ui.syn()
+        for c in reversed(codes): ui.write(e.EV_KEY, c, 0)
+        ui.syn()
+    except OSError as err:
+        print("cannot send keys (uinput):", err, flush=True)
 
 def find():
     for n in glob.glob("/sys/class/input/event*/device/name"):
@@ -27,11 +65,15 @@ while True:
             print("listening on", dev, flush=True)
             while True:
                 data = f.read(EV.size)
-                if len(data) < EV.size:
-                    break
+                if len(data) < EV.size: break
                 _, _, typ, code, val = EV.unpack(data)
                 if typ == 1 and val == 1 and code in ACT:
-                    subprocess.Popen([ACTION, ACT[code]], start_new_session=True)
-    except OSError as e:
-        print("device gone:", e, flush=True)
+                    a = conf().get(ACT[code], "")
+                    if a.startswith("key:"):
+                        time.sleep(0.15)          # let the pen's own Meta key release first
+                        send_keys(a[4:])
+                    else:
+                        subprocess.Popen([ACTION, ARG[ACT[code]]], start_new_session=True)
+    except OSError as err:
+        print("device gone:", err, flush=True)
     time.sleep(2)

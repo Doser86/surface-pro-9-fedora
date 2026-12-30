@@ -43,8 +43,9 @@ Run single parts later with `./install.sh camera | battery | pen | tpm | apps`. 
 | Camera in Firefox | should work (normal V4L2 webcam) | ⚠️ not tested yet |
 | Battery: 60 Hz on battery / 120 Hz on charger | KDE `kscreen-doctor`, switches on charger change | ✅ tested |
 | Battery: PCI runtime PM (touch/pen excluded) | `sp9-power`, re-applied by udev | ⚠️ new |
-| Pen top button (Bluetooth) | click / double click / hold → your choice (app menu → *Surface Pen button*); sends Meta+F20 / F19 / F18, read by a small user service | ✅ keys verified, service new |
-| Pen side button | KDE *Drawing Tablet* settings | ✅ built into KDE |
+| Pen top button (Bluetooth) | click / double click / hold → your choice in the *Surface Pen button* app | ✅ tested |
+| Pen side button | right / middle click, undo or any keys — same app (KWin button rebinds) | ⚠️ new |
+| Pen settings app | one window for all buttons, *start at login* on/off | ⚠️ new |
 | TPM unlock | `systemd-cryptenroll` with PCR 7, passphrase kept as fallback | ✅ enrolled — boot without passphrase being confirmed |
 | One combined installer | built from the steps above | ⚠️ the steps were tested one by one; the combined script is new — please report issues |
 | Optional apps | codecs, Chrome, Teams & Outlook web apps, ChatGPT, Claude | ✅ tested |
@@ -70,10 +71,24 @@ Three separate problems had to be solved, and they were found by measuring each 
 ## Pen
 
 Pair the **Surface Slim Pen 2** in *System Settings → Bluetooth* (hold the top button 5–7 s until the light blinks).
-The top button then sends **Meta+F20** (click), **Meta+F19** (double click) and **Meta+F18** (hold).
-Open **Surface Pen button** from the app menu to choose what each one does: area screenshot, all windows,
-show desktop, search, play/pause, open any app, run any command, or nothing.
-The side button is set in *System Settings → Drawing Tablet*.
+
+Open **Surface Pen button** from the app menu to decide what every button does:
+
+- **Top button** — *click*, *double click* and *press and hold* each get their own action: area screenshot,
+  all windows, show desktop, search, play/pause, **press any key combination** (e.g. `Ctrl+Z` for undo in a
+  drawing app), **open any app**, **run any command**, or nothing. A *Test* button tries it right away.
+- **Side button** (along the pen, near the tip) — nothing, right click, middle click (pans in many drawing
+  apps), undo, or any key combination. Plasma 6 gives this button no function by default.
+- **Start the pen service when I log in** — on or off.
+
+Changes work immediately. Because the settings are system-wide they work in every app, drawing and CAD
+programs included.
+
+How it works: the top button sends **Meta+F20 / F19 / F18** over Bluetooth; a small user service
+(`sp9-pen-daemon`) reads that device directly. The side button is the digitizer's `BTN_STYLUS` (331) and is
+set through KWin's button rebinding (`~/.config/kcminputrc`).
+*Security note:* "press keys" uses a virtual keyboard (`/dev/uinput`); the installer lets the logged-in user
+open it, the same approach Steam Input uses.
 
 ## Battery
 

@@ -1,34 +1,141 @@
-#!/bin/bash
+#!/usr/bin/python3 -I
 # SPDX-License-Identifier: GPL-2.0-or-later
-# sp9-pen-settings – choose what the pen's top button does (click / double click / hold).
-CONF="$HOME/.config/sp9-pen.conf"
-[ -r "$CONF" ] && . "$CONF"
-CLICK="${CLICK:-screenshot}"; DOUBLE="${DOUBLE:-overview}"; HOLD="${HOLD:-krunner}"
-T="Surface Pen – top button"
-pick() { # $1=label $2=current -> echoes new value
-  local v
-  v="$(kdialog --title "$T" --radiolist "$1" \
-      screenshot "Screenshot of an area (to clipboard)" "$([ "$2" = screenshot ] && echo on || echo off)" \
-      overview "Show all windows (Overview)" "$([ "$2" = overview ] && echo on || echo off)" \
-      show-desktop "Show desktop" "$([ "$2" = show-desktop ] && echo on || echo off)" \
-      krunner "Search / run (KRunner)" "$([ "$2" = krunner ] && echo on || echo off)" \
-      play-pause "Play / pause media" "$([ "$2" = play-pause ] && echo on || echo off)" \
-      app "Open an app …" "$([[ "$2" == app:* ]] && echo on || echo off)" \
-      cmd "Run a command …" "$([[ "$2" == cmd:* ]] && echo on || echo off)" \
-      nothing "Nothing" "$([ "$2" = nothing ] && echo on || echo off)")" || { echo "$2"; return; }
-  case "$v" in
-    app) local f; f="$(kdialog --title "$T" --getopenfilename /usr/share/applications '*.desktop')" \
-           && echo "app:$f" || echo "$2" ;;
-    cmd) local c; c="$(kdialog --title "$T" --inputbox "Command to run:" "${2#cmd:}")" \
-           && echo "cmd:$c" || echo "$2" ;;
-    *) echo "$v" ;;
-  esac
-}
-CLICK="$(pick "Single click:" "$CLICK")"
-DOUBLE="$(pick "Double click:" "$DOUBLE")"
-HOLD="$(pick "Press and hold:" "$HOLD")"
-printf 'CLICK=%q\nDOUBLE=%q\nHOLD=%q\n' "$CLICK" "$DOUBLE" "$HOLD" > "$CONF"
-kdialog --title "$T" --passivepopup "Saved. Click: $CLICK · Double: $DOUBLE · Hold: $HOLD" 5
-if kdialog --title "$T" --yesno "Also set the side button (the button along the pen, near the tip)?\n\nThis opens KDE Drawing Tablet settings: pick the pen and choose what the button does."; then
-  systemsettings kcm_tablet >/dev/null 2>&1 &
-fi
+# Surface Pen settings: choose what every pen button does, and whether the pen service starts at login.
+#   Top button (Bluetooth): click / double click / hold  -> ~/.config/sp9-pen.conf (read by sp9-pen-action)
+#   Side button (digitizer, BTN_STYLUS 331)               -> KWin button rebinds in ~/.config/kcminputrc
+import glob, os, shlex, subprocess, sys
+from PyQt6.QtWidgets import (QApplication, QWidget, QGridLayout, QLabel, QComboBox, QLineEdit, QPushButton,
+                             QCheckBox, QKeySequenceEdit, QHBoxLayout, QVBoxLayout, QGroupBox, QFileDialog, QMessageBox)
+from PyQt6.QtGui import QKeySequence
+
+NB = os.environ.get("LANG", "").startswith(("nb", "no", "nn"))
+def t(en, nb): return nb if NB else en
+
+CONF = os.path.expanduser("~/.config/sp9-pen.conf")
+ACTION = os.path.expanduser("~/.local/bin/sp9-pen-action")
+TOP = [("screenshot", t("Screenshot of an area", "Skjermklipp av et område")),
+       ("overview", t("Show all windows", "Vis alle vinduer")),
+       ("show-desktop", t("Show desktop", "Vis skrivebordet")),
+       ("krunner", t("Search / run", "Søk / kjør")),
+       ("play-pause", t("Play / pause media", "Spill av / pause")),
+       ("key", t("Press keys …", "Trykk taster …")),
+       ("app", t("Open an app …", "Åpne et program …")),
+       ("cmd", t("Run a command …", "Kjør en kommando …")),
+       ("nothing", t("Nothing", "Ingenting"))]
+SIDE = [("default", t("Nothing (KDE default)", "Ingenting (KDE-standard)")),
+        ("MouseButton,273", t("Right click", "Høyreklikk")),
+        ("MouseButton,274", t("Middle click (pan in many drawing apps)", "Midtklikk (panorer i mange tegneprogram)")),
+        ("Key,Ctrl+Z", t("Undo (Ctrl+Z)", "Angre (Ctrl+Z)")),
+        ("key", t("Press keys …", "Trykk taster …"))]
+
+def read_conf():
+    d = {"CLICK": "screenshot", "DOUBLE": "overview", "HOLD": "krunner"}
+    try:
+        for l in open(CONF):
+            if "=" in l:
+                k, v = l.strip().split("=", 1)
+                d[k] = shlex.split(v)[0] if v else ""
+    except FileNotFoundError:
+        pass
+    return d
+
+def stylus_devices():
+    """Input devices that have the stylus side button (BTN_STYLUS = 331)."""
+    names = []
+    for ev in glob.glob("/sys/class/input/event*/device"):
+        try:
+            bits = open(ev + "/capabilities/key").read().split()
+            val = 0
+            for w in bits:
+                val = (val << 64) | int(w, 16)
+            if (val >> 331) & 1:
+                n = open(ev + "/name").read().strip()
+                if n not in names:
+                    names.append(n)
+        except (OSError, ValueError):
+            pass
+    return names
+
+def kread(grp, key):
+    r = subprocess.run(["kreadconfig6", "--file", "kcminputrc", "--group", "ButtonRebinds", "--group", "TabletTool",
+                        "--group", grp, "--key", key], capture_output=True, text=True)
+    return r.stdout.strip()
+
+def kwrite(grp, key, val):
+    a = ["kwriteconfig6", "--file", "kcminputrc", "--group", "ButtonRebinds", "--group", "TabletTool", "--group", grp, "--key", key]
+    subprocess.run(a + (["--delete"] if val is None else [val]))
+
+class Row:
+    """One top-button choice: combobox + extra field for keys / app / command."""
+    def __init__(self, value):
+        self.box = QComboBox(); [self.box.addItem(lbl, k) for k, lbl in TOP]
+        self.keys = QKeySequenceEdit(); self.text = QLineEdit(); self.pick = QPushButton("…")
+        self.pick.clicked.connect(self.choose_app)
+        kind = value.split(":", 1)[0] if ":" in value else value
+        i = self.box.findData(kind); self.box.setCurrentIndex(max(i, 0))
+        if kind == "key": self.keys.setKeySequence(QKeySequence(value.split(":", 1)[1]))
+        if kind in ("app", "cmd"): self.text.setText(value.split(":", 1)[1])
+        self.box.currentIndexChanged.connect(self.update); self.update()
+    def update(self):
+        k = self.box.currentData()
+        self.keys.setVisible(k == "key"); self.text.setVisible(k in ("app", "cmd")); self.pick.setVisible(k == "app")
+        self.text.setPlaceholderText(t("e.g. viddearch", "f.eks. viddearch") if k == "cmd" else "/usr/share/applications/…desktop")
+    def choose_app(self):
+        f, _ = QFileDialog.getOpenFileName(None, t("Choose app", "Velg program"), "/usr/share/applications", "*.desktop")
+        if f: self.text.setText(f)
+    def value(self):
+        k = self.box.currentData()
+        if k == "key": return "key:" + self.keys.keySequence().toString(QKeySequence.SequenceFormat.PortableText)
+        if k in ("app", "cmd"): return f"{k}:{self.text.text().strip()}"
+        return k
+    def widgets(self):
+        w = QWidget(); h = QHBoxLayout(w); h.setContentsMargins(0, 0, 0, 0)
+        for x in (self.box, self.keys, self.text, self.pick): h.addWidget(x)
+        return w
+
+class Win(QWidget):
+    def __init__(self):
+        super().__init__(); self.setWindowTitle(t("Surface Pen", "Surface-penn")); self.resize(620, 0)
+        c = read_conf(); v = QVBoxLayout(self)
+        g1 = QGroupBox(t("Top button (pen must be paired in Bluetooth)", "Toppknappen (pennen må være koblet til i Bluetooth)"))
+        l1 = QGridLayout(g1); self.rows = {}
+        for r, (key, lbl) in enumerate([("CLICK", t("Click", "Klikk")), ("DOUBLE", t("Double click", "Dobbeltklikk")),
+                                        ("HOLD", t("Press and hold", "Hold inne"))]):
+            self.rows[key] = Row(c.get(key, "nothing"))
+            test = QPushButton(t("Test", "Test")); test.clicked.connect(lambda _, k=key: self.test(k))
+            l1.addWidget(QLabel(lbl), r, 0); l1.addWidget(self.rows[key].widgets(), r, 1); l1.addWidget(test, r, 2)
+        v.addWidget(g1)
+        g2 = QGroupBox(t("Side button (along the pen, near the tip)", "Sideknappen (langs pennen, nær spissen)"))
+        l2 = QGridLayout(g2); self.devs = stylus_devices()
+        self.side = QComboBox(); [self.side.addItem(lbl, k) for k, lbl in SIDE]; self.sidekeys = QKeySequenceEdit()
+        cur = kread(self.devs[0], "331") if self.devs else ""
+        if cur.startswith("Key,") and self.side.findData(cur) < 0:
+            self.side.setCurrentIndex(self.side.findData("key")); self.sidekeys.setKeySequence(QKeySequence(cur[4:]))
+        else:
+            self.side.setCurrentIndex(max(self.side.findData(cur or "default"), 0))
+        self.side.currentIndexChanged.connect(lambda: self.sidekeys.setVisible(self.side.currentData() == "key"))
+        self.sidekeys.setVisible(self.side.currentData() == "key")
+        l2.addWidget(QLabel(t("Press", "Trykk")), 0, 0); l2.addWidget(self.side, 0, 1); l2.addWidget(self.sidekeys, 0, 2)
+        l2.addWidget(QLabel(t("Pen device: ", "Penn-enhet: ") + (", ".join(self.devs) or t("not found", "ikke funnet"))), 1, 0, 1, 3)
+        g2.setEnabled(bool(self.devs)); v.addWidget(g2)
+        self.auto = QCheckBox(t("Start the pen service when I log in", "Start penn-tjenesten når jeg logger inn"))
+        self.auto.setChecked(subprocess.run(["systemctl", "--user", "is-enabled", "-q", "sp9-pen.service"]).returncode == 0)
+        v.addWidget(self.auto)
+        b = QHBoxLayout(); s = QPushButton(t("Save", "Lagre")); s.clicked.connect(self.save); q = QPushButton(t("Close", "Lukk"))
+        q.clicked.connect(self.close); b.addStretch(); b.addWidget(s); b.addWidget(q); v.addLayout(b)
+    def write_conf(self):
+        with open(CONF, "w") as f:
+            for k, row in self.rows.items(): f.write(f"{k}={shlex.quote(row.value())}\n")
+    def test(self, key):
+        self.write_conf(); subprocess.Popen([ACTION, {"CLICK": "click", "DOUBLE": "double", "HOLD": "hold"}[key]])
+    def save(self):
+        self.write_conf()
+        k = self.side.currentData()
+        val = None if k == "default" else ("Key," + self.sidekeys.keySequence().toString(QKeySequence.SequenceFormat.PortableText) if k == "key" else k)
+        for d in self.devs: kwrite(d, "331", val)
+        on = self.auto.isChecked()
+        subprocess.run(["systemctl", "--user", "enable" if on else "disable", "sp9-pen.service"], capture_output=True)
+        subprocess.run(["systemctl", "--user", "start" if on else "stop", "sp9-pen.service"], capture_output=True)
+        QMessageBox.information(self, self.windowTitle(), t("Saved. Changes work right away.", "Lagret. Endringene virker med en gang."))
+
+app = QApplication(sys.argv); w = Win(); w.show(); sys.exit(app.exec())
