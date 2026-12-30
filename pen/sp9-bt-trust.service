@@ -1,0 +1,11 @@
+[Unit]
+Description=Let remembered Bluetooth devices reconnect by themselves (Surface Pro 9)
+After=bluetooth.service
+Wants=bluetooth.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/sp9-bt-trust
+
+[Install]
+WantedBy=bluetooth.target

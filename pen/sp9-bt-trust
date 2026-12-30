@@ -1,0 +1,9 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Make every paired Bluetooth device "trusted", so it reconnects by itself (the pen, headsets, mice, keyboards).
+command -v bluetoothctl >/dev/null || exit 0
+for i in $(seq 20); do bluetoothctl show 2>/dev/null | grep -q "Powered: yes" && break; sleep 1; done
+bluetoothctl devices Paired 2>/dev/null | awk '{print $2}' | while read -r mac; do
+  bluetoothctl info "$mac" 2>/dev/null | grep -q "Trusted: yes" || bluetoothctl trust "$mac" >/dev/null 2>&1
+done
+exit 0

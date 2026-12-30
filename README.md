@@ -44,7 +44,7 @@ Run single parts later with `./install.sh camera | battery | pen | tpm | apps`. 
 | Battery: 60 Hz on battery / 120 Hz on charger | KDE `kscreen-doctor`, switches on charger change | ✅ tested |
 | Battery: PCI runtime PM (touch/pen excluded) | `sp9-power`, re-applied by udev | ⚠️ new |
 | Pen top button (Bluetooth) | click / double click / hold → your choice in *System Settings → Input Devices → Surface Pen* | ✅ tested |
-| Pen side button | right / middle click, undo or any keys — same app (KWin button rebinds) | ⚠️ new |
+| Pen side button | click / double / hold, each with its own action (right click, pan, keys …) | ⚠️ new |
 | Pen settings app | one window for all buttons, *start at login* on/off | ⚠️ new |
 | TPM unlock | `systemd-cryptenroll` with PCR 7, passphrase kept as fallback | ✅ enrolled — boot without passphrase being confirmed |
 | One combined installer | built from the steps above | ⚠️ the steps were tested one by one; the combined script is new — please report issues |
@@ -78,17 +78,21 @@ Pick a **ready-made setup** (everyday use, drawing & CAD, presenting, notes) or 
 - **Top button** — *click*, *double click* and *press and hold* each get their own action: area screenshot,
   all windows, show desktop, search, play/pause, **press any key combination** (e.g. `Ctrl+Z` for undo in a
   drawing app), **open any app**, **run any command**, or nothing. A *Test* button tries it right away.
-- **Side button** (along the pen, near the tip) — nothing, right click, middle click (pans in many drawing
-  apps), undo, or any key combination. Plasma 6 gives this button no function by default.
+- **Side button** (along the pen, near the tip) — the same three choices: **click, click twice, press and hold**,
+  with every action above plus **right click**, **middle click** and **left click** (held down while you
+  hold the button – handy for panning in drawing and CAD apps). Works without Bluetooth.
+- **Find the button** — not sure which button is which? Turn it on and press the pen: the matching row
+  lights up (nothing is run meanwhile).
 - **Start the pen service when I log in** — on or off.
 
-Changes work immediately. Because the settings are system-wide they work in every app, drawing and CAD
+Changes are saved and used immediately (no Save button). Remembered Bluetooth devices – the pen,
+headsets, mice – are marked *trusted* at every boot so they reconnect by themselves. Because the settings are system-wide they work in every app, drawing and CAD
 programs included.
 
 How it works: the top button sends **Meta+F20 / F19 / F18** over Bluetooth; a small user service
-(`sp9-pen-daemon`) reads that device directly. The side button is the digitizer's `BTN_STYLUS` (331) and is
-set through KWin's button rebinding (`~/.config/kcminputrc`).
-*Security note:* "press keys" uses a virtual keyboard (`/dev/uinput`); the installer lets the logged-in user
+(`sp9-pen-daemon`) reads that device directly. The side button is the digitizer's `BTN_STYLUS` (331); the same
+service times click / double / hold itself and sends mouse buttons through a virtual mouse.
+*Security note:* "press keys" and mouse clicks use a virtual keyboard/mouse (`/dev/uinput`); the installer lets the logged-in user
 open it, the same approach Steam Input uses.
 
 ## Battery

@@ -13,13 +13,13 @@ from PyQt6.QtWidgets import (QApplication, QWidget, QGridLayout, QLabel, QComboB
 PRESETS = [
     ("custom", t("— choose a ready-made setup —", "— velg et ferdig oppsett —"), None),
     ("everyday", t("Everyday use", "Vanlig bruk"),
-     {"CLICK": "screenshot", "DOUBLE": "overview", "HOLD": "krunner", "SIDE": "MouseButton,273"}),
+     {"CLICK": "screenshot", "DOUBLE": "overview", "HOLD": "krunner", "SIDE_CLICK": "right-click", "SIDE_DOUBLE": "nothing", "SIDE_HOLD": "middle-click"}),
     ("drawing", t("Drawing & CAD (e.g. ViddeArch)", "Tegning og CAD (f.eks. ViddeArch)"),
-     {"CLICK": "key:Ctrl+Z", "DOUBLE": "key:Ctrl+Shift+Z", "HOLD": "overview", "SIDE": "MouseButton,274"}),
+     {"CLICK": "key:Ctrl+Z", "DOUBLE": "key:Ctrl+Shift+Z", "HOLD": "overview", "SIDE_CLICK": "right-click", "SIDE_DOUBLE": "key:Ctrl+Z", "SIDE_HOLD": "middle-click"}),
     ("present", t("Presenting slides", "Presentasjon"),
-     {"CLICK": "key:PgDown", "DOUBLE": "key:PgUp", "HOLD": "key:Esc", "SIDE": "MouseButton,273"}),
+     {"CLICK": "key:PgDown", "DOUBLE": "key:PgUp", "HOLD": "key:Esc", "SIDE_CLICK": "key:PgDown", "SIDE_DOUBLE": "key:PgUp", "SIDE_HOLD": "key:F5"}),
     ("notes", t("Notes & reading", "Notater og lesing"),
-     {"CLICK": "screenshot", "DOUBLE": "key:Ctrl+Z", "HOLD": "krunner", "SIDE": "MouseButton,273"}),
+     {"CLICK": "screenshot", "DOUBLE": "key:Ctrl+Z", "HOLD": "krunner", "SIDE_CLICK": "right-click", "SIDE_DOUBLE": "key:Ctrl+Z", "SIDE_HOLD": "nothing"}),
 ]
 
 def hint_label():
@@ -28,7 +28,7 @@ def hint_label():
 class Choice:
     """A friendly dropdown plus the extra field some choices need."""
     def __init__(self, items, value, kind_prefix):
-        self.items, self.prefix = items, kind_prefix       # prefix: "key:" (top) or "Key," (side)
+        self.items, self.prefix, self.on_change = items, kind_prefix, lambda: None
         self.box = QComboBox(); self.box.setMinimumWidth(330)
         for v, lbl, hint in items: self.box.addItem(lbl, v)
         self.keys = QKeySequenceEdit(); self.keys.setMaximumSequenceLength(1)
@@ -39,6 +39,10 @@ class Choice:
         self.hint = hint_label()
         self.box.currentIndexChanged.connect(self.changed)
         self.set(value)
+        self.box.currentIndexChanged.connect(lambda *_: self.on_change())
+        self.keys.keySequenceChanged.connect(lambda *_: self.on_change())
+        self.app.currentIndexChanged.connect(lambda *_: self.on_change())
+        self.cmd.editingFinished.connect(lambda: self.on_change())
     def load_apps(self, select=None):
         if self._apps_loaded: return
         self._apps_loaded = True
@@ -63,7 +67,7 @@ class Choice:
         k = self.box.currentData()
         if k == "key":
             s = self.keys.keySequence().toString(QKeySequence.SequenceFormat.PortableText)
-            return self.prefix + s if s else ("nothing" if self.prefix == "key:" else "default")
+            return self.prefix + s if s else "nothing"
         if k == "app": return "app:" + (self.app.currentData() or "")
         if k == "cmd": return "cmd:" + self.cmd.text().strip()
         return k
@@ -72,78 +76,109 @@ class Choice:
         for x in (self.box, self.keys, self.app, self.cmd): h.addWidget(x)
         h.addStretch(); return w
 
+ROWS = [("CLICK", t("Click once", "Klikk én gang")), ("DOUBLE", t("Click twice", "Klikk to ganger")), ("HOLD", t("Press and hold", "Hold inne"))]
+
 class Win(QWidget):
     def __init__(self):
         super().__init__()
         self.setWindowTitle(t("Surface Pen – buttons", "Surface-penn – knapper")); self.setWindowIcon(QIcon.fromTheme("input-tablet"))
         v = QVBoxLayout(self)
-        top = QLabel(t("Choose what the buttons on your pen do. Changes work as soon as you press Save.",
-                       "Velg hva knappene på pennen skal gjøre. Endringene virker så snart du trykker Lagre."))
+        top = QLabel(t("Choose what the buttons on your pen do. Not sure which button is which? Press “Find the button” and press the pen.",
+                       "Velg hva knappene på pennen skal gjøre. Usikker på hvilken knapp som er hvilken? Trykk «Finn knappen» og trykk på pennen."))
         top.setWordWrap(True); v.addWidget(top)
-        # status
-        sh = QHBoxLayout(); self.status = QLabel(); bt = QPushButton(QIcon.fromTheme("preferences-system-bluetooth"), t("Bluetooth settings", "Bluetooth-innstillinger"))
-        bt.clicked.connect(lambda: subprocess.Popen(["systemsettings", "kcm_bluetooth"])); sh.addWidget(self.status); sh.addStretch(); sh.addWidget(bt); v.addLayout(sh)
-        # presets
+        sh = QHBoxLayout(); self.status = QLabel(); self.status.setWordWrap(True)
+        bt = QPushButton(QIcon.fromTheme("preferences-system-bluetooth"), t("Bluetooth settings", "Bluetooth-innstillinger"))
+        bt.clicked.connect(lambda: subprocess.Popen(["systemsettings", "kcm_bluetooth"])); sh.addWidget(self.status, 1); sh.addWidget(bt); v.addLayout(sh)
         ph = QHBoxLayout(); ph.addWidget(QLabel(t("Ready-made setup:", "Ferdig oppsett:")))
         self.preset = QComboBox(); [self.preset.addItem(l, k) for k, l, _ in PRESETS]
-        self.preset.currentIndexChanged.connect(self.apply_preset); ph.addWidget(self.preset); ph.addStretch(); v.addLayout(ph)
-        # top button
-        c = sp9pen.read_conf()
-        g1 = QGroupBox(t("Top button (the end of the pen)", "Toppknappen (enden av pennen)")); l1 = QGridLayout(g1)
-        self.top = {}
-        for r, (key, lbl) in enumerate([("CLICK", t("Click once", "Klikk én gang")), ("DOUBLE", t("Click twice", "Klikk to ganger")),
-                                        ("HOLD", t("Press and hold", "Hold inne"))]):
-            ch = Choice(sp9pen.ACTIONS, c.get(key, "nothing"), "key:"); self.top[key] = ch
-            test = QPushButton(QIcon.fromTheme("media-playback-start"), t("Try", "Prøv")); test.clicked.connect(lambda _, k=key: self.test(k))
-            name = QLabel(lbl); f = QFont(); f.setBold(True); name.setFont(f)
-            l1.addWidget(name, r * 2, 0); l1.addWidget(ch.row(), r * 2, 1); l1.addWidget(test, r * 2, 2); l1.addWidget(ch.hint, r * 2 + 1, 1)
-        v.addWidget(g1)
-        # side button
-        self.devs = sp9pen.stylus_devices()
-        g2 = QGroupBox(t("Side button (along the pen, near the tip)", "Sideknappen (langs pennen, nær spissen)")); l2 = QGridLayout(g2)
-        cur = self.kread(self.devs[0]) if self.devs else ""
-        self.side = Choice(sp9pen.SIDE, cur or "default", "Key,")
-        n = QLabel(t("Press", "Trykk")); f = QFont(); f.setBold(True); n.setFont(f)
-        l2.addWidget(n, 0, 0); l2.addWidget(self.side.row(), 0, 1); l2.addWidget(self.side.hint, 1, 1)
-        if not self.devs: g2.setEnabled(False); g2.setTitle(g2.title() + t(" – pen not detected", " – pennen ikke funnet"))
-        v.addWidget(g2)
+        self.preset.currentIndexChanged.connect(self.apply_preset); ph.addWidget(self.preset); ph.addStretch()
+        self.learn = QPushButton(QIcon.fromTheme("help-hint"), t("Find the button", "Finn knappen")); self.learn.setCheckable(True)
+        self.learn.setToolTip(t("Press any pen button – the matching row lights up. Nothing is run while this is on.",
+                                "Trykk på en knapp på pennen – raden som hører til lyser opp. Ingenting utføres mens dette er på."))
+        self.learn.toggled.connect(self.learn_toggled); ph.addWidget(self.learn); v.addLayout(ph)
+        self.learned = QLabel(); self.learned.setWordWrap(True); self.learned.hide(); v.addWidget(self.learned)
+        c = sp9pen.read_conf(); self.ch, self.rowsw = {}, {}
+        for title, pre in ((t("Top button (the end of the pen – needs Bluetooth)", "Toppknappen (enden av pennen – trenger Bluetooth)"), ""),
+                           (t("Side button (along the pen, near the tip – works without Bluetooth)", "Sideknappen (langs pennen, nær spissen – virker uten Bluetooth)"), "SIDE_")):
+            g = QGroupBox(title); l = QGridLayout(g)
+            for r, (key, lbl) in enumerate(ROWS):
+                k = pre + key
+                ch = Choice(sp9pen.ACTIONS, c.get(k, "nothing"), "key:"); self.ch[k] = ch; ch.on_change = self.changed
+                test = QPushButton(QIcon.fromTheme("media-playback-start"), t("Try", "Prøv")); test.clicked.connect(lambda _, k=k: self.test(k))
+                name = QLabel(lbl); f = QFont(); f.setBold(True); name.setFont(f)
+                l.addWidget(name, r * 2, 0); l.addWidget(ch.row(), r * 2, 1); l.addWidget(test, r * 2, 2); l.addWidget(ch.hint, r * 2 + 1, 1)
+                self.rowsw[k] = (name, title)
+            v.addWidget(g)
         self.auto = QCheckBox(t("Start the pen service automatically when I log in", "Start penn-tjenesten automatisk når jeg logger inn"))
         self.auto.setChecked(subprocess.run(["systemctl", "--user", "is-enabled", "-q", "sp9-pen.service"]).returncode == 0)
-        v.addWidget(self.auto)
-        v.addStretch()
-        b = QHBoxLayout(); s = QPushButton(QIcon.fromTheme("document-save"), t("Save", "Lagre")); s.setDefault(True); s.clicked.connect(self.save)
-        q = QPushButton(t("Close", "Lukk")); q.clicked.connect(self.close); b.addStretch(); b.addWidget(s); b.addWidget(q); v.addLayout(b)
+        self.auto.toggled.connect(self.autostart)
+        v.addWidget(self.auto); v.addStretch()
+        b = QHBoxLayout(); self.saved = QLabel(t("Changes are saved and used right away.", "Endringer lagres og brukes med en gang."))
+        self.saved.setStyleSheet("color: palette(placeholder-text);")
+        q = QPushButton(t("Close", "Lukk")); q.clicked.connect(self.close); b.addWidget(self.saved); b.addStretch(); b.addWidget(q); v.addLayout(b)
+        self.debounce = QTimer(self); self.debounce.setSingleShot(True); self.debounce.setInterval(250); self.debounce.timeout.connect(self.save)
+        self.cleanup_kwin()
+        self.last = self.read_last()
         self.refresh(); tm = QTimer(self); tm.timeout.connect(self.refresh); tm.start(3000)
+        self.poll = QTimer(self); self.poll.timeout.connect(self.check_last)
     def refresh(self):
-        self.status.setText(("✔ " + t("Pen connected", "Pennen er tilkoblet")) if sp9pen.pen_connected()
-                            else ("⚠ " + t("Pen not connected – pair it in Bluetooth (hold the top button 5–7 s)",
-                                           "Pennen er ikke tilkoblet – koble den til i Bluetooth (hold toppknappen 5–7 s)")))
+        self.status.setText(("✔ " + t("Pen connected – all buttons work.", "Pennen er tilkoblet – alle knappene virker.")) if sp9pen.pen_connected()
+                            else ("⚠ " + t("Top button: pen not connected – pair it in Bluetooth (hold the top button 5–7 s). The side button works anyway.",
+                                           "Toppknappen: pennen er ikke tilkoblet – koble den til i Bluetooth (hold toppknappen 5–7 s). Sideknappen virker uansett.")))
+        if self.learn.isChecked(): self.touch()
+    def read_last(self):
+        try: return open(sp9pen.LAST).read().split()
+        except (OSError, ValueError): return []
+    def touch(self):
+        os.makedirs(os.path.dirname(sp9pen.LEARN), exist_ok=True); open(sp9pen.LEARN, "w").close()
+    def learn_toggled(self, on):
+        if on:
+            self.touch(); self.last = self.read_last(); self.poll.start(150)
+            self.learned.setText("👉 " + t("Press a button on the pen now (click, click twice or hold).", "Trykk på en knapp på pennen nå (klikk, to klikk eller hold inne)."))
+            self.learned.show()
+        else:
+            self.poll.stop(); self.learned.hide(); self.mark(None)
+            try: os.remove(sp9pen.LEARN)
+            except OSError: pass
+    def check_last(self):
+        cur = self.read_last()
+        if cur and cur != self.last:
+            self.last = cur; k = cur[0]
+            if k in self.rowsw:
+                name, title = self.rowsw[k]
+                self.learned.setText("✔ " + t("You pressed: ", "Du trykket: ") + title.split(" (")[0] + " – " + name.text() +
+                                     t(". Choose what it should do in the highlighted row.", ". Velg hva den skal gjøre i raden som lyser."))
+                self.mark(k); self.ch[k].box.setFocus()
+    def mark(self, k):
+        for kk, (name, _) in self.rowsw.items():
+            on = kk == k
+            self.ch[kk].box.setStyleSheet("QComboBox { border: 2px solid palette(highlight); }" if on else "")
+            name.setStyleSheet("color: palette(highlight);" if on else "")
     def apply_preset(self):
         p = next((d for k, _, d in PRESETS if k == self.preset.currentData()), None)
         if not p: return
-        for k in ("CLICK", "DOUBLE", "HOLD"): self.top[k].set(p[k])
-        self.side.set(p["SIDE"])
-    def kread(self, dev):
-        r = subprocess.run(["kreadconfig6", "--file", "kcminputrc", "--group", "ButtonRebinds", "--group", "TabletTool",
-                            "--group", dev, "--key", "331"], capture_output=True, text=True)
-        return r.stdout.strip()
+        for k, ch in self.ch.items(): ch.set(p.get(k, "nothing"))
     def test(self, key):
-        a = self.top[key].value()
-        if a.startswith("key:"):
-            QMessageBox.information(self, self.windowTitle(), t("Key combinations are sent to the app you are using. Save, then try the pen in that app.",
-                                                              "Tastekombinasjoner sendes til programmet du bruker. Lagre, og prøv pennen i det programmet."))
+        a = self.ch[key].value()
+        if a.startswith("key:") or a in sp9pen.BTN:
+            QMessageBox.information(self, self.windowTitle(), t("This works in the app you are using – try the pen there.",
+                                                              "Dette virker i programmet du bruker – prøv pennen der."))
             return
         sp9pen.run(a)
+    def changed(self): self.debounce.start()
     def save(self):
-        sp9pen.write_conf({k: ch.value() for k, ch in self.top.items()})
-        val = self.side.value()
-        for d in self.devs:
-            a = ["kwriteconfig6", "--file", "kcminputrc", "--group", "ButtonRebinds", "--group", "TabletTool", "--group", d, "--key", "331"]
-            subprocess.run(a + (["--delete"] if val == "default" else [val]))
-        on = self.auto.isChecked()
-        subprocess.run(["systemctl", "--user", "enable" if on else "disable", "sp9-pen.service"], capture_output=True)
-        subprocess.run(["systemctl", "--user", "restart" if on else "stop", "sp9-pen.service"], capture_output=True)
-        QMessageBox.information(self, self.windowTitle(), t("Saved – the pen uses your choices now.", "Lagret – pennen bruker valgene dine nå."))
+        sp9pen.write_conf({k: ch.value() for k, ch in self.ch.items()})   # the service reloads it by itself – no restart needed
+        self.saved.setText("✔ " + t("Saved – the pen uses your choices now.", "Lagret – pennen bruker valgene dine nå."))
+    def autostart(self, on):
+        subprocess.Popen(["systemctl", "--user", "enable" if on else "disable", "--now", "sp9-pen.service"],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    def cleanup_kwin(self):
+        # older versions set the side button through KWin – remove that so a press never acts twice
+        for d in sp9pen.stylus_devices():
+            subprocess.Popen(["kwriteconfig6", "--file", "kcminputrc", "--group", "ButtonRebinds", "--group", "TabletTool",
+                              "--group", d, "--key", "331", "--delete"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    def closeEvent(self, e):
+        self.learn.setChecked(False); super().closeEvent(e)
 
 app = QApplication(sys.argv); app.setDesktopFileName("sp9-pen-settings")
 w = Win(); w.show(); sys.exit(app.exec())

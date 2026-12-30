@@ -1,43 +1,97 @@
 #!/usr/bin/python3 -I
 # SPDX-License-Identifier: GPL-2.0-or-later
-# sp9-pen-daemon: Surface Slim Pen 2 top button -> your chosen actions. Runs actions itself (fast).
-# KEY_F20 = click, KEY_F19 = double click, KEY_F18 = press and hold (sent over Bluetooth).
-import glob, os, struct, sys, time
+# sp9-pen-daemon: Surface Slim Pen 2 buttons -> your chosen actions. Runs the actions itself (fast).
+# Top button (Bluetooth): KEY_F20 = click, KEY_F19 = double click, KEY_F18 = press and hold – the pen decides.
+# Side button (digitizer, no Bluetooth needed): BTN_STYLUS – click / double / hold is timed here.
+import glob, os, struct, sys, threading, time
 sys.path.insert(0, os.path.expanduser("~/.local/lib/sp9-pen"))
 import sp9pen
 EV = struct.Struct("llHHi")
-ACT = {190: "CLICK", 189: "DOUBLE", 188: "HOLD"}
+TOP = {190: "CLICK", 189: "DOUBLE", 188: "HOLD"}
+BTN_STYLUS = 331
+HOLD_S, DOUBLE_S = 0.45, 0.30
 NAME = "Surface Slim Pen 2 Keyboard"
-conf, mtime = sp9pen.read_conf(), 0.0
-try: sp9pen.keyboard()            # create the virtual keyboard early so the first key press is not lost
-except Exception as e: print("virtual keyboard unavailable:", e, flush=True)
+lock = threading.Lock()
+state = {"conf": sp9pen.read_conf(), "mtime": 0.0}
+for f in (sp9pen.keyboard, sp9pen.mouse):        # create the virtual devices early so the first press is not lost
+    try: f()
+    except Exception as e: print("virtual device unavailable:", e, flush=True)
+os.makedirs(os.path.dirname(sp9pen.LAST), exist_ok=True)
 
-def find():
+def conf():
+    try:
+        m = os.path.getmtime(sp9pen.CONF)
+        if m != state["mtime"]: state["conf"], state["mtime"] = sp9pen.read_conf(), m
+    except OSError: pass
+    return state["conf"]
+
+def learning():
+    try: return time.time() - os.path.getmtime(sp9pen.LEARN) < 10
+    except OSError: return False
+
+def fire(g, phase="tap"):
+    """phase: tap = do it, down/up = hold start/end (mouse buttons stay pressed while holding)."""
+    with lock:
+        if phase != "up":
+            try:
+                with open(sp9pen.LAST, "w") as f: f.write(f"{g} {time.time()}\n")
+            except OSError: pass
+        if learning(): return
+        a = conf().get(g, "nothing")
+        try:
+            if a in sp9pen.BTN and phase in ("down", "up"): sp9pen.mouse_button(a, phase == "down")
+            elif phase != "up":
+                if a.startswith("key:") and not g.startswith("SIDE"): time.sleep(0.05)   # let the pen's own Meta key release first
+                sp9pen.run(a)
+        except Exception as e: print("action failed:", a, e, flush=True)
+
+def by_name(name):
     for n in glob.glob("/sys/class/input/event*/device/name"):
         try:
-            if open(n).read().strip() == NAME: return "/dev/input/" + n.split("/")[4]
+            if open(n).read().strip() == name: return "/dev/input/" + n.split("/")[4]
         except OSError: pass
     return None
 
-while True:
-    dev = find()
-    if not dev: time.sleep(2); continue
-    try:
-        with open(dev, "rb", buffering=0) as f:
-            print("listening on", dev, flush=True)
-            while True:
-                data = f.read(EV.size)
-                if len(data) < EV.size: break
-                _, _, typ, code, val = EV.unpack(data)
-                if typ == 1 and val == 1 and code in ACT:
-                    try:
-                        m = os.path.getmtime(sp9pen.CONF)
-                        if m != mtime: conf, mtime = sp9pen.read_conf(), m
-                    except OSError: pass
-                    a = conf.get(ACT[code], "nothing")
-                    if a.startswith("key:"): time.sleep(0.05)   # let the pen's own Meta key release first
-                    try: sp9pen.run(a)
-                    except Exception as e: print("action failed:", a, e, flush=True)
-    except OSError as e:
-        print("device gone:", e, flush=True)
-    time.sleep(1)
+def loop(label, find, handle):
+    while True:
+        dev = find()
+        if not dev: time.sleep(2); continue
+        try:
+            with open(dev, "rb", buffering=0) as f:
+                print(label, "listening on", dev, flush=True)
+                while True:
+                    data = f.read(EV.size)
+                    if len(data) < EV.size: break
+                    _, _, typ, code, val = EV.unpack(data)
+                    if typ == 1: handle(code, val)
+        except OSError as e:
+            print(label, "device gone:", e, flush=True)
+        time.sleep(1)
+
+def top(code, val):
+    if val == 1 and code in TOP: fire(TOP[code])
+
+class Side:
+    def __init__(self): self.n, self.down, self.held, self.timer, self.gen = 0, False, False, None, 0
+    def __call__(self, code, val):
+        if code != BTN_STYLUS or val == 2: return
+        if self.timer: self.timer.cancel(); self.timer = None
+        self.gen += 1; gen = self.gen
+        if val == 1:
+            self.down, self.held = True, False
+            if conf().get("SIDE_HOLD", "nothing") != "nothing" or learning():
+                self.timer = threading.Timer(HOLD_S, self.hold, (gen,)); self.timer.start()
+        else:
+            self.down = False
+            if self.held: fire("SIDE_HOLD", "up"); self.held = False; self.n = 0; return
+            self.n += 1
+            if self.n >= 2: self.n = 0; fire("SIDE_DOUBLE"); return
+            if conf().get("SIDE_DOUBLE", "nothing") == "nothing" and not learning(): self.n = 0; fire("SIDE_CLICK"); return
+            self.timer = threading.Timer(DOUBLE_S, self.single, (gen,)); self.timer.start()
+    def hold(self, gen):
+        if gen == self.gen and self.down: self.held, self.n = True, 0; fire("SIDE_HOLD", "down")
+    def single(self, gen):
+        if gen == self.gen and self.n == 1: self.n = 0; fire("SIDE_CLICK")
+
+threading.Thread(target=loop, args=("side button", sp9pen.side_device, Side()), daemon=True).start()
+loop("top button", lambda: by_name(NAME), top)

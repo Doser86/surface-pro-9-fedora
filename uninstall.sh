@@ -18,7 +18,7 @@ sudo rm -f /etc/systemd/system/sp9-power.service /usr/local/sbin/sp9-power /etc/
 systemctl --user disable --now sp9-refresh-rate.service 2>/dev/null
 rm -f ~/.config/systemd/user/sp9-refresh-rate.service ~/.local/bin/sp9-refresh-rate
 ok "Battery tweaks removed"
-systemctl --user disable --now sp9-pen.service 2>/dev/null; rm -f ~/.config/systemd/user/sp9-pen.service ~/.local/bin/sp9-pen-* ~/.local/share/applications/sp9-pen-*.desktop ~/.local/share/plasma/systemsettings/externalmodules/sp9-pen-settings.desktop; rm -rf ~/.local/lib/sp9-pen; sudo rm -f /etc/udev/rules.d/70-surface-pen-uaccess.rules
+systemctl --user disable --now sp9-pen.service 2>/dev/null; rm -f ~/.config/systemd/user/sp9-pen.service ~/.local/bin/sp9-pen-* ~/.local/share/applications/sp9-pen-*.desktop ~/.local/share/plasma/systemsettings/externalmodules/sp9-pen-settings.desktop; rm -rf ~/.local/lib/sp9-pen; sudo rm -f /etc/udev/rules.d/70-surface-pen-uaccess.rules; sudo systemctl disable sp9-bt-trust.service 2>/dev/null; sudo rm -f /etc/systemd/system/sp9-bt-trust.service /usr/local/sbin/sp9-bt-trust
 ok "Pen button setup removed"
 sudo rm -f /etc/opt/chrome/policies/managed/surface-m365-apps.json
 sudo systemctl daemon-reload; sudo udevadm control --reload; sudo udevadm trigger -s video4linux

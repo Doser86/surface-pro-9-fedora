@@ -1,8 +1,9 @@
 # shellcheck shell=bash
-# 35-pen: Surface Slim Pen 2 top button (Bluetooth) – choose what click / double click / hold do.
-# A small user service reads the pen's button device directly (Meta+F20 / F19 / F18).
+# 35-pen: Surface Slim Pen 2 – choose what click / double click / hold do, on the top button (Bluetooth)
+# and on the side button (screen digitizer). A small user service reads both button devices directly.
+# Also makes remembered Bluetooth devices reconnect by themselves.
 mod_pen() {
-  title "Pen top button"
+  title "Pen buttons"
   sudo dnf install -y --skip-unavailable python3-pyqt6 python3-evdev playerctl >/dev/null 2>&1
   mkdir -p ~/.local/bin ~/.local/share/applications ~/.config/systemd/user
   install -m 755 "$REPO/pen/sp9-pen-action" ~/.local/bin/sp9-pen-action
@@ -11,6 +12,14 @@ mod_pen() {
   mkdir -p ~/.local/lib/sp9-pen && install -m 644 "$REPO/pen/sp9pen.py" ~/.local/lib/sp9-pen/sp9pen.py
   sudo cp "$REPO/pen/70-surface-pen-uaccess.rules" /etc/udev/rules.d/
   sudo udevadm control --reload && sudo udevadm trigger -s input && sudo udevadm trigger -s misc
+  # remembered Bluetooth devices (pen, headset …) reconnect by themselves: trust them now and at every boot
+  sudo install -m 755 "$REPO/pen/sp9-bt-trust" /usr/local/sbin/sp9-bt-trust
+  sudo cp "$REPO/pen/sp9-bt-trust.service" /etc/systemd/system/
+  sudo systemctl daemon-reload && sudo systemctl enable sp9-bt-trust.service >/dev/null 2>&1
+  sudo /usr/local/sbin/sp9-bt-trust
+  if [ -f /etc/bluetooth/main.conf ] && grep -qE '^\s*AutoEnable\s*=\s*false' /etc/bluetooth/main.conf; then
+    backup /etc/bluetooth/main.conf; sudo sed -i -E 's/^\s*AutoEnable\s*=\s*false/AutoEnable=true/' /etc/bluetooth/main.conf
+  fi
   cp "$REPO/pen/sp9-pen.service" ~/.config/systemd/user/
   # older versions used desktop shortcuts – remove them so actions never fire twice
   local a
@@ -36,11 +45,15 @@ X-KDE-Keywords=pen,stylus,surface,button,penn,knapp,tegnebrett"
   [ -f ~/.config/sp9-pen.conf ] || printf 'CLICK=screenshot\nDOUBLE=overview\nHOLD=krunner\n' > ~/.config/sp9-pen.conf
   kbuildsycoca6 >/dev/null 2>&1
   systemctl --user daemon-reload && systemctl --user enable sp9-pen.service >/dev/null 2>&1
+  # older versions set the side button through KWin – remove it so a press never acts twice
+  local d
+  while read -r d; do [ -n "$d" ] && kwriteconfig6 --file kcminputrc --group ButtonRebinds --group TabletTool --group "$d" --key 331 --delete
+  done < <(python3 -I -c 'import sys,os; sys.path.insert(0, os.path.expanduser("~/.local/lib/sp9-pen")); import sp9pen; print("\n".join(sp9pen.stylus_devices()))')
   systemctl --user restart sp9-pen.service; sleep 3
-  if journalctl --user -u sp9-pen -n 5 --no-pager -o cat | grep -q "listening on"; then
-    ok "Pen found - top button active (click = screenshot, double = all windows, hold = search)"
-  else
-    warn "Pen not found yet - pair it in Bluetooth settings (or press its top button once to wake it)"
-  fi
+  local log; log=$(journalctl --user -u sp9-pen --since "-10s" --no-pager -o cat)
+  if grep -q "side button listening" <<<"$log"; then ok "Side button active (click = right click, hold = pan)"
+  else warn "Side button not found yet - touch the screen with the pen once"; fi
+  if grep -q "top button listening" <<<"$log"; then ok "Top button active (click = screenshot, double = all windows, hold = search)"
+  else warn "Top button: pen not connected - press the top button once to wake it (pair it in Bluetooth the first time)"; fi
   ok "Settings: System Settings → Input Devices → Surface Pen (also in the app menu)"
 }

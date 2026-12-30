@@ -1,4 +1,7 @@
 # Let the logged-in user read the Surface Slim Pen 2 top-button device (for sp9-pen-daemon).
 SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="Surface Slim Pen 2 Keyboard", TAG+="uaccess"
-# Let the logged-in user create the small virtual keyboard used for "press keys" pen actions.
+# ... and the side button on the screen's pen digitizer.
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="IPTSD Virtual Stylus*", TAG+="uaccess"
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="Intel Touch Host Controller Stylus*", TAG+="uaccess"
+# Let the logged-in user create the small virtual keyboard/mouse used for pen actions.
 KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"
