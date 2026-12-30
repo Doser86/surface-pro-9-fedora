@@ -29,3 +29,6 @@ DOUBLE="$(pick "Double click:" "$DOUBLE")"
 HOLD="$(pick "Press and hold:" "$HOLD")"
 printf 'CLICK=%q\nDOUBLE=%q\nHOLD=%q\n' "$CLICK" "$DOUBLE" "$HOLD" > "$CONF"
 kdialog --title "$T" --passivepopup "Saved. Click: $CLICK · Double: $DOUBLE · Hold: $HOLD" 5
+if kdialog --title "$T" --yesno "Also set the side button (the button along the pen, near the tip)?\n\nThis opens KDE Drawing Tablet settings: pick the pen and choose what the button does."; then
+  systemsettings kcm_tablet >/dev/null 2>&1 &
+fi
