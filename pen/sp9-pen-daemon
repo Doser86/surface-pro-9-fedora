@@ -110,8 +110,8 @@ def active_window_service():
             try:
                 sc = dbus.Interface(bus.get_object("org.kde.KWin", "/Scripting"), "org.kde.kwin.Scripting")
                 path = os.path.expanduser("~/.local/share/kwin/scripts/sp9-pen-active/contents/code/main.js")
-                sc.unloadScript("sp9-pen-active-now")
-                i = int(sc.loadScript(path, "sp9-pen-active-now"))
+                sc.unloadScript("sp9-pen-active-now", signature="s")
+                i = int(sc.loadScript(path, "sp9-pen-active-now", signature="ss"))
                 for obj in (f"/Scripting/Script{i}", f"/{i}"):
                     try: bus.get_object("org.kde.KWin", obj).run(dbus_interface="org.kde.kwin.Script"); break
                     except Exception: pass

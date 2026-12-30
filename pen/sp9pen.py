@@ -86,8 +86,9 @@ SPECIAL = {"DEL": "KEY_DELETE", "INS": "KEY_INSERT", "PGUP": "KEY_PAGEUP", "PGDO
 def keyboard():
     global _ui
     if _ui is None:
-        from evdev import UInput
-        _ui = UInput(name="sp9-pen-keys")
+        from evdev import UInput, ecodes as e
+        keys = [c for c in e.keys if 0 < c < 0x100 or 0x160 <= c < 0x2c0]   # keyboard keys only – no pen/mouse buttons
+        _ui = UInput({e.EV_KEY: keys}, name="sp9-pen-keys")
     return _ui
 
 def send_keys(seq):
@@ -197,6 +198,6 @@ def stylus_devices():
             for w in open(ev + "/capabilities/key").read().split(): val = (val << 64) | int(w, 16)
             if (val >> 331) & 1:
                 n = open(ev + "/name").read().strip()
-                if n not in names: names.append(n)
+                if n not in names and not n.startswith("sp9-pen"): names.append(n)
         except (OSError, ValueError): pass
     return names
