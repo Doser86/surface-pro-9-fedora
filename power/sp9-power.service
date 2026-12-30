@@ -1,0 +1,9 @@
+[Unit]
+Description=Surface Pro 9 power tweaks at boot
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/sp9-power
+
+[Install]
+WantedBy=multi-user.target

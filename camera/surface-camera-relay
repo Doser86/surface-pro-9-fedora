@@ -1,0 +1,91 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-2.0-or-later
+# surface-camera-relay: feeds v4l2loopback with a black placeholder (1 fps) while nobody watches,
+# and starts the real camera (libcamera via GStreamer) as soon as an app starts streaming.
+# Uses v4l2loopback's client-usage event, so the camera and its privacy LED are off when unused.
+import os, sys, fcntl, struct, select, subprocess, threading, time
+W, H = 1280, 960
+FRAME = W * H * 2
+VIDIOC_S_FMT = 0xc0d05605
+VIDIOC_SUBSCRIBE_EVENT = 0x4020565a
+VIDIOC_DQEVENT = 0x80885659
+BUF_OUTPUT = 2
+YUYV = 0x56595559
+EV_USAGE = 0x08000000 + 0x08E00000 + 1
+BLACK = b'\x10\x80' * (W * H)
+
+def log(*a): print(*a, flush=True)
+
+def set_format(fd):
+    pix = struct.pack('12I', W, H, YUYV, 1, W * 2, FRAME, 8, 0, 0, 0, 0, 0)
+    buf = bytearray(struct.pack('I4x', BUF_OUTPUT) + pix + b'\0' * (200 - len(pix)))
+    fcntl.ioctl(fd, VIDIOC_S_FMT, buf)
+
+def subscribe(fd):
+    fcntl.ioctl(fd, VIDIOC_SUBSCRIBE_EVENT, bytearray(struct.pack('3I20x', EV_USAGE, 0, 1)))
+
+def read_event(fd):
+    b = bytearray(136)
+    fcntl.ioctl(fd, VIDIOC_DQEVENT, b)
+    return struct.unpack_from('I', b, 0)[0], struct.unpack_from('I', b, 8)[0]
+
+class Camera(threading.Thread):
+    def __init__(self, name, dev, size, camname):
+        super().__init__(daemon=True)
+        self.name, self.dev, self.camname = name, dev, camname
+        self.sw, self.sh = size.split('x')
+    def gst(self):
+        a = ['gst-launch-1.0', '-q', 'libcamerasrc']
+        if self.camname: a.append('camera-name=' + self.camname)
+        a += ['!', f'video/x-raw,width={self.sw},height={self.sh}', '!', 'videoconvertscale', 'n-threads=4',
+              '!', f'video/x-raw,width={W},height={H},format=YUY2', '!', 'fdsink', 'fd=1']
+        return subprocess.Popen(a, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0)
+    def run(self):
+        fd = os.open(self.dev, os.O_RDWR)
+        set_format(fd); subscribe(fd)
+        p = select.poll(); p.register(fd, select.POLLPRI)
+        want, proc = False, None
+        frame = bytearray(FRAME); mv = memoryview(frame)
+        log(f'{self.name}: ready on {self.dev}')
+        while True:
+            for _, m in p.poll(0 if proc else 1000):
+                if m & select.POLLPRI:
+                    try:
+                        t, c = read_event(fd)
+                        if t == EV_USAGE: want = c > 0
+                    except OSError:
+                        pass
+            if want and not proc:
+                log(f'{self.name}: camera ON'); proc = self.gst()
+            if not want and proc:
+                log(f'{self.name}: camera OFF'); proc.terminate()
+                try: proc.wait(3)
+                except Exception: proc.kill()
+                proc = None
+            try:
+                if proc:
+                    n = 0
+                    while n < FRAME:
+                        r = proc.stdout.readinto(mv[n:])
+                        if not r: break
+                        n += r
+                    if n < FRAME:
+                        log(f'{self.name}: camera stopped - restarting'); proc.kill(); proc = None
+                        time.sleep(1); continue
+                    os.write(fd, frame)
+                else:
+                    os.write(fd, BLACK)
+            except OSError as e:
+                time.sleep(0.2)
+
+conf = {}
+try:
+    conf = dict(l.strip().split('=', 1) for l in open('/etc/surface-camera-relay.conf') if '=' in l)
+except FileNotFoundError:
+    pass
+tr = [Camera('front', '/dev/video50', conf.get('FRONT_SIZE', '2584x1944'), None)]
+if conf.get('BACK_SIZE'):
+    tr.append(Camera('back', '/dev/video51', conf['BACK_SIZE'], conf.get('BACK_NAME')))
+for t in tr: t.start()
+while all(t.is_alive() for t in tr): time.sleep(2)
+log('a worker stopped - exiting so systemd restarts us'); sys.exit(1)

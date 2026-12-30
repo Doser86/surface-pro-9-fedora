@@ -1,0 +1,12 @@
+[Unit]
+Description=Surface Pro 9 cameras -> /dev/video50 (front) and /dev/video51 (back), on demand
+After=systemd-modules-load.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/surface-camera-relay
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

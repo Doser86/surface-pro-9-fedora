@@ -1,0 +1,2 @@
+# Re-apply Surface Pro 9 power tweaks when the charger is plugged in or out.
+SUBSYSTEM=="power_supply", ATTR{type}=="Mains", ACTION=="change", RUN+="/usr/local/sbin/sp9-power"

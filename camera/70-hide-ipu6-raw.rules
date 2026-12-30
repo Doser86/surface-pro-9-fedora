@@ -1,0 +1,3 @@
+# Hide the 32 raw "Intel IPU6 ISYS Capture" nodes from normal apps (they never give a usable picture).
+# The relay service (root) still uses them through libcamera.
+SUBSYSTEM=="video4linux", ATTR{name}=="Intel IPU6*", TAG-="uaccess", MODE="0600", GROUP="root"
