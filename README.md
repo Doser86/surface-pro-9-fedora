@@ -43,7 +43,7 @@ Run single parts later with `./install.sh camera | battery | pen | tpm | apps`. 
 | Camera in Firefox | should work (normal V4L2 webcam) | ⚠️ not tested yet |
 | Battery: 60 Hz on battery / 120 Hz on charger | KDE `kscreen-doctor`, switches on charger change | ✅ tested |
 | Battery: PCI runtime PM (touch/pen excluded) | `sp9-power`, re-applied by udev | ⚠️ new |
-| Pen top button (Bluetooth) | click / double click / hold → your choice in the *Surface Pen button* app | ✅ tested |
+| Pen top button (Bluetooth) | click / double click / hold → your choice in *System Settings → Input Devices → Surface Pen* | ✅ tested |
 | Pen side button | right / middle click, undo or any keys — same app (KWin button rebinds) | ⚠️ new |
 | Pen settings app | one window for all buttons, *start at login* on/off | ⚠️ new |
 | TPM unlock | `systemd-cryptenroll` with PCR 7, passphrase kept as fallback | ✅ enrolled — boot without passphrase being confirmed |
@@ -72,7 +72,8 @@ Three separate problems had to be solved, and they were found by measuring each 
 
 Pair the **Surface Slim Pen 2** in *System Settings → Bluetooth* (hold the top button 5–7 s until the light blinks).
 
-Open **Surface Pen button** from the app menu to decide what every button does:
+Open **System Settings → Input Devices → Surface Pen** (or *Surface Pen* in the app menu) to decide what every button does.
+Pick a **ready-made setup** (everyday use, drawing & CAD, presenting, notes) or choose each button yourself:
 
 - **Top button** — *click*, *double click* and *press and hold* each get their own action: area screenshot,
   all windows, show desktop, search, play/pause, **press any key combination** (e.g. `Ctrl+Z` for undo in a

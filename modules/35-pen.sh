@@ -8,6 +8,7 @@ mod_pen() {
   install -m 755 "$REPO/pen/sp9-pen-action" ~/.local/bin/sp9-pen-action
   install -m 755 "$REPO/pen/sp9-pen-settings" ~/.local/bin/sp9-pen-settings
   install -m 755 "$REPO/pen/sp9-pen-daemon" ~/.local/bin/sp9-pen-daemon
+  mkdir -p ~/.local/lib/sp9-pen && install -m 644 "$REPO/pen/sp9pen.py" ~/.local/lib/sp9-pen/sp9pen.py
   sudo cp "$REPO/pen/70-surface-pen-uaccess.rules" /etc/udev/rules.d/
   sudo udevadm control --reload && sudo udevadm trigger -s input && sudo udevadm trigger -s misc
   cp "$REPO/pen/sp9-pen.service" ~/.config/systemd/user/
@@ -17,15 +18,21 @@ mod_pen() {
     rm -f ~/.local/share/applications/sp9-pen-$a.desktop
     kwriteconfig6 --file kglobalshortcutsrc --group services --group sp9-pen-$a.desktop --key _launch --delete 2>/dev/null
   done
-  cat > ~/.local/share/applications/sp9-pen-settings.desktop <<EOD
-[Desktop Entry]
+  local ENTRY="[Desktop Entry]
 Type=Application
-Name=Surface Pen button
+Name=Surface Pen
+Name[nb]=Surface-penn
 Comment=Choose what the pen buttons do
+Comment[nb]=Velg hva knappene på pennen gjør
 Exec=$HOME/.local/bin/sp9-pen-settings
 Icon=input-tablet
-Categories=Settings;Utility;
-EOD
+Categories=Settings;HardwareSettings;
+X-KDE-Keywords=pen,stylus,surface,button,penn,knapp,tegnebrett"
+  echo "$ENTRY" > ~/.local/share/applications/sp9-pen-settings.desktop
+  # also listed in System Settings → Input Devices
+  mkdir -p ~/.local/share/plasma/systemsettings/externalmodules
+  { echo "$ENTRY"; echo "X-KDE-System-Settings-Parent-Category=input-devices"; echo "X-KDE-Weight=90"; } \
+    > ~/.local/share/plasma/systemsettings/externalmodules/sp9-pen-settings.desktop
   [ -f ~/.config/sp9-pen.conf ] || printf 'CLICK=screenshot\nDOUBLE=overview\nHOLD=krunner\n' > ~/.config/sp9-pen.conf
   kbuildsycoca6 >/dev/null 2>&1
   systemctl --user daemon-reload && systemctl --user enable sp9-pen.service >/dev/null 2>&1
@@ -35,5 +42,5 @@ EOD
   else
     warn "Pen not found yet - pair it in Bluetooth settings (or press its top button once to wake it)"
   fi
-  ok "Choose what every button does: app menu → 'Surface Pen button' (top: click/double/hold, side button, start at login)"
+  ok "Settings: System Settings → Input Devices → Surface Pen (also in the app menu)"
 }
