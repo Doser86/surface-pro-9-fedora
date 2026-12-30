@@ -61,8 +61,13 @@ X-KDE-Keywords=pen,stylus,surface,button,penn,knapp,tegnebrett"
   local d
   while read -r d; do [ -n "$d" ] && kwriteconfig6 --file kcminputrc --group ButtonRebinds --group TabletTool --group "$d" --key 331 --delete
   done < <(python3 -I -c 'import sys,os; sys.path.insert(0, os.path.expanduser("~/.local/lib/sp9-pen")); import sp9pen; print("\n".join(sp9pen.stylus_devices()))')
-  systemctl --user restart sp9-pen.service; sleep 3
-  local log; log=$(journalctl --user -u sp9-pen -n 30 --no-pager -o cat | sed -n '/^Started sp9-pen/h;/^Started sp9-pen/!H;${x;p}')
+  systemctl --user restart sp9-pen.service
+  local log i
+  for i in $(seq 10); do
+    sleep 1
+    log=$(journalctl --user -u sp9-pen -n 30 --no-pager -o cat | sed -n '/^Started sp9-pen/h;/^Started sp9-pen/!H;${x;p}')
+    grep -q "side button listening" <<<"$log" && break
+  done
   grep -q "per-app setups unavailable" <<<"$log" && warn "Own setups per app are not available: $(grep -m1 'per-app' <<<"$log")"
   if grep -q "side button listening" <<<"$log"; then ok "Side button active (click = right click, hold = pan)"
   else warn "Side button not found yet - touch the screen with the pen once"; fi
