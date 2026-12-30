@@ -1,0 +1,2 @@
+# Keep the Bluetooth chip (USB class e0 = wireless controller) awake so remembered devices reconnect at once.
+ACTION=="add|change", SUBSYSTEM=="usb", ATTR{bDeviceClass}=="e0", TEST=="power/control", ATTR{power/control}="on"

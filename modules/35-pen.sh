@@ -18,6 +18,13 @@ mod_pen() {
   sudo cp "$REPO/pen/70-surface-pen-uaccess.rules" /etc/udev/rules.d/
   sudo udevadm control --reload && sudo udevadm trigger -s input && sudo udevadm trigger -s misc
   # remembered Bluetooth devices (pen, headset …) reconnect by themselves: trust them now and at every boot
+  sudo cp "$REPO/pen/btusb-no-autosuspend.conf" /etc/modprobe.d/
+  sudo cp "$REPO/pen/71-bluetooth-awake.rules" /etc/udev/rules.d/
+  sudo udevadm control --reload && sudo udevadm trigger -s usb -a bDeviceClass=e0
+  for c in /sys/bus/usb/devices/*/bDeviceClass; do
+    [ "$(cat "$c")" = e0 ] && echo on | sudo tee "${c%/*}/power/control" >/dev/null
+  done
+  sudo systemctl restart bluetooth; sleep 3
   sudo install -m 755 "$REPO/pen/sp9-bt-trust" /usr/local/sbin/sp9-bt-trust
   sudo cp "$REPO/pen/sp9-bt-trust.service" /etc/systemd/system/
   sudo systemctl daemon-reload && sudo systemctl enable sp9-bt-trust.service >/dev/null 2>&1
