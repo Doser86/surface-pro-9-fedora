@@ -129,7 +129,11 @@ def _kwin(name):
 def run(a):
     """Run one action value (as stored in the config)."""
     sp = lambda c: subprocess.Popen(c, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    busy = lambda name: subprocess.run(["pgrep", "-x", name], stdout=subprocess.DEVNULL).returncode == 0
     if a in BTN: mouse_button(a, True); mouse_button(a, False)
+    elif a.startswith("screenshot") and busy("spectacle"): return       # one screenshot at a time
+    elif a == "krunner" and busy("krunner"):
+        sp(["gdbus", "call", "--session", "--dest", "org.kde.krunner", "--object-path", "/App", "--method", "org.kde.krunner.App.toggleDisplay"])
     elif a == "screenshot":
         own = os.path.expanduser("~/.local/bin/bazzite-skjermbilde")
         sp([own] if os.access(own, os.X_OK) else ["spectacle", "-r", "-b", "-c", "-n"])

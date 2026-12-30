@@ -1,9 +1,15 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Make every paired Bluetooth device "trusted", so it reconnects by itself (the pen, headsets, mice, keyboards).
+# Remembered Bluetooth devices reconnect by themselves (the pen, headsets, mice, keyboards):
+# mark every paired device trusted, and ask the Bluetooth chip to connect paired LE devices as soon as it hears them.
 command -v bluetoothctl >/dev/null || exit 0
 for i in $(seq 20); do bluetoothctl show 2>/dev/null | grep -q "Powered: yes" && break; sleep 1; done
 bluetoothctl devices Paired 2>/dev/null | awk '{print $2}' | while read -r mac; do
-  bluetoothctl info "$mac" 2>/dev/null | grep -q "Trusted: yes" || bluetoothctl trust "$mac" >/dev/null 2>&1
+  info=$(bluetoothctl info "$mac" 2>/dev/null)
+  grep -q "Trusted: yes" <<<"$info" || bluetoothctl trust "$mac" >/dev/null 2>&1
+  if grep -q "LE.Paired: yes" <<<"$info" && command -v btmgmt >/dev/null; then
+    t=1; [ $(( 0x${mac%%:*} & 0xC0 )) -eq $((0xC0)) ] && t=2    # static random address -> LE random
+    btmgmt add-device -a 2 -t $t "$mac" >/dev/null 2>&1
+  fi
 done
 exit 0

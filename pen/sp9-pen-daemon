@@ -59,6 +59,7 @@ def loop(label, find, handle):
         try:
             with open(dev, "rb", buffering=0) as f:
                 print(label, "listening on", dev, flush=True)
+                if label == "top button": top_state["since"] = time.time()
                 while True:
                     data = f.read(EV.size)
                     if len(data) < EV.size: break
@@ -68,8 +69,14 @@ def loop(label, find, handle):
             print(label, "device gone:", e, flush=True)
         time.sleep(1)
 
+top_state = {"since": 0.0, "last": {}}
 def top(code, val):
-    if val == 1 and code in TOP: fire(TOP[code])
+    # Ignore presses in the first 2 s after the pen (re)connects – the 7 s "hold to connect" must not fire an action –
+    # and repeats of the same gesture within 0.8 s, so one press never opens several windows.
+    if val != 1 or code not in TOP: return
+    now = time.time(); g = TOP[code]
+    if now - top_state["since"] < 2.0 or now - top_state["last"].get(g, 0) < 0.8: return
+    top_state["last"][g] = now; fire(g)
 
 # ---- reconnect the pen over Bluetooth by itself: when the screen sees the pen it is awake, so ask Bluetooth to connect ----
 reconnect = {"last": 0.0, "busy": False}
