@@ -71,9 +71,31 @@ def loop(label, find, handle):
 def top(code, val):
     if val == 1 and code in TOP: fire(TOP[code])
 
+# ---- reconnect the pen over Bluetooth by itself: when the screen sees the pen it is awake, so ask Bluetooth to connect ----
+reconnect = {"last": 0.0, "busy": False}
+def pen_macs():
+    import subprocess
+    out = subprocess.run(["bluetoothctl", "devices", "Paired"], capture_output=True, text=True).stdout
+    return [l.split()[1] for l in out.splitlines() if l.startswith("Device") and "Pen" in l]
+def maybe_connect():
+    if reconnect["busy"] or time.time() - reconnect["last"] < 15 or by_name(NAME): return
+    reconnect["busy"], reconnect["last"] = True, time.time()
+    def work():
+        import subprocess
+        try:
+            for mac in pen_macs():
+                for _ in range(2):
+                    if by_name(NAME): return
+                    subprocess.run(["bluetoothctl", "--timeout", "8", "connect", mac], capture_output=True, timeout=15)
+            print("pen reconnect:", "connected" if by_name(NAME) else "not connected yet", flush=True)
+        except Exception as e: print("pen reconnect failed:", e, flush=True)
+        finally: reconnect["busy"] = False
+    threading.Thread(target=work, daemon=True).start()
+
 class Side:
     def __init__(self): self.n, self.down, self.held, self.timer, self.gen = 0, False, False, None, 0
     def __call__(self, code, val):
+        if code == 320 and val == 1: maybe_connect()      # BTN_TOOL_PEN: pen came near the screen
         if code != BTN_STYLUS or val == 2: return
         if self.timer: self.timer.cancel(); self.timer = None
         self.gen += 1; gen = self.gen
