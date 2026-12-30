@@ -1,41 +1,39 @@
 # shellcheck shell=bash
 # 35-pen: Surface Slim Pen 2 top button (Bluetooth) – choose what click / double click / hold do.
+# A small user service reads the pen's button device directly (Meta+F20 / F19 / F18).
 mod_pen() {
   title "Pen top button"
   sudo dnf install -y --skip-unavailable kdialog playerctl >/dev/null 2>&1
-  mkdir -p ~/.local/bin ~/.local/share/applications
+  mkdir -p ~/.local/bin ~/.local/share/applications ~/.config/systemd/user
   install -m 755 "$REPO/pen/sp9-pen-action" ~/.local/bin/sp9-pen-action
   install -m 755 "$REPO/pen/sp9-pen-settings" ~/.local/bin/sp9-pen-settings
+  install -m 755 "$REPO/pen/sp9-pen-daemon" ~/.local/bin/sp9-pen-daemon
+  sudo cp "$REPO/pen/70-surface-pen-uaccess.rules" /etc/udev/rules.d/
+  sudo udevadm control --reload && sudo udevadm trigger -s input
+  cp "$REPO/pen/sp9-pen.service" ~/.config/systemd/user/
+  # older versions used desktop shortcuts – remove them so actions never fire twice
   local a
   for a in click double hold; do
-    cat > ~/.local/share/applications/sp9-pen-$a.desktop <<EOD
-[Desktop Entry]
-Type=Application
-Name=Surface Pen: $a
-Exec=$HOME/.local/bin/sp9-pen-action $a
-NoDisplay=true
-StartupNotify=false
-X-KDE-GlobalAccel-CommandShortcut=true
-EOD
+    rm -f ~/.local/share/applications/sp9-pen-$a.desktop
+    kwriteconfig6 --file kglobalshortcutsrc --group services --group sp9-pen-$a.desktop --key _launch --delete 2>/dev/null
   done
   cat > ~/.local/share/applications/sp9-pen-settings.desktop <<EOD
 [Desktop Entry]
 Type=Application
 Name=Surface Pen button
-Comment=Choose what the pen's top button does
+Comment=Choose what the pen's buttons do
 Exec=$HOME/.local/bin/sp9-pen-settings
 Icon=input-tablet
 Categories=Settings;
 EOD
   [ -f ~/.config/sp9-pen.conf ] || printf 'CLICK=screenshot\nDOUBLE=overview\nHOLD=krunner\n' > ~/.config/sp9-pen.conf
-  systemctl --user stop plasma-kglobalaccel.service 2>/dev/null; sleep 1
-  [ -e ~/.config/kglobalshortcutsrc ] && cp -a ~/.config/kglobalshortcutsrc ~/.config/kglobalshortcutsrc.bak-$TS
-  kwriteconfig6 --file kglobalshortcutsrc --group services --group sp9-pen-click.desktop  --key _launch "Meta+F20"
-  kwriteconfig6 --file kglobalshortcutsrc --group services --group sp9-pen-double.desktop --key _launch "Meta+F19"
-  kwriteconfig6 --file kglobalshortcutsrc --group services --group sp9-pen-hold.desktop   --key _launch "Meta+F18"
   kbuildsycoca6 >/dev/null 2>&1
-  systemctl --user start plasma-kglobalaccel.service 2>/dev/null
-  ok "Top button: click = screenshot, double click = all windows, hold = search"
+  systemctl --user daemon-reload && systemctl --user enable sp9-pen.service >/dev/null 2>&1
+  systemctl --user restart sp9-pen.service; sleep 3
+  if journalctl --user -u sp9-pen -n 5 --no-pager -o cat | grep -q "listening on"; then
+    ok "Pen found - top button active (click = screenshot, double = all windows, hold = search)"
+  else
+    warn "Pen not found yet - pair it in Bluetooth settings (or press its top button once to wake it)"
+  fi
   ok "Change it any time: app menu → 'Surface Pen button'"
-  echo "  Side button: System Settings → Drawing Tablet → Pen → buttons (right click, middle click, keys …)"
 }

@@ -1,0 +1,2 @@
+# Let the logged-in user read the Surface Slim Pen 2 top-button device (for sp9-pen-daemon).
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="Surface Slim Pen 2 Keyboard", TAG+="uaccess"

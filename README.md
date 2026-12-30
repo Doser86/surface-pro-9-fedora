@@ -43,7 +43,7 @@ Run single parts later with `./install.sh camera | battery | pen | tpm | apps`. 
 | Camera in Firefox | should work (normal V4L2 webcam) | ⚠️ not tested yet |
 | Battery: 60 Hz on battery / 120 Hz on charger | KDE `kscreen-doctor`, switches on charger change | ✅ tested |
 | Battery: PCI runtime PM (touch/pen excluded) | `sp9-power`, re-applied by udev | ⚠️ new |
-| Pen top button (Bluetooth) | click / double click / hold → your choice (app menu → *Surface Pen button*); sends Meta+F20 / F19 / F18 | ✅ keys verified, mapping new |
+| Pen top button (Bluetooth) | click / double click / hold → your choice (app menu → *Surface Pen button*); sends Meta+F20 / F19 / F18, read by a small user service | ✅ keys verified, service new |
 | Pen side button | KDE *Drawing Tablet* settings | ✅ built into KDE |
 | TPM unlock | `systemd-cryptenroll` with PCR 7, passphrase kept as fallback | ✅ enrolled — boot without passphrase being confirmed |
 | One combined installer | built from the steps above | ⚠️ the steps were tested one by one; the combined script is new — please report issues |

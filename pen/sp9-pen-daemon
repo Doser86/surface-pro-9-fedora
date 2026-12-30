@@ -1,0 +1,37 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-2.0-or-later
+# sp9-pen-daemon: listens to the Surface Slim Pen 2 top button (Bluetooth keyboard device) and runs
+# sp9-pen-action. KEY_F20 = click, KEY_F19 = double click, KEY_F18 = press and hold.
+# Reads the device directly, so it does not depend on desktop shortcut settings.
+import glob, os, struct, subprocess, time
+NAME = "Surface Slim Pen 2 Keyboard"
+EV = struct.Struct("llHHi")
+ACT = {190: "click", 189: "double", 188: "hold"}
+ACTION = os.path.expanduser("~/.local/bin/sp9-pen-action")
+
+def find():
+    for n in glob.glob("/sys/class/input/event*/device/name"):
+        try:
+            if open(n).read().strip() == NAME:
+                return "/dev/input/" + n.split("/")[4]
+        except OSError:
+            pass
+    return None
+
+while True:
+    dev = find()
+    if not dev:
+        time.sleep(3); continue
+    try:
+        with open(dev, "rb", buffering=0) as f:
+            print("listening on", dev, flush=True)
+            while True:
+                data = f.read(EV.size)
+                if len(data) < EV.size:
+                    break
+                _, _, typ, code, val = EV.unpack(data)
+                if typ == 1 and val == 1 and code in ACT:
+                    subprocess.Popen([ACTION, ACT[code]], start_new_session=True)
+    except OSError as e:
+        print("device gone:", e, flush=True)
+    time.sleep(2)
