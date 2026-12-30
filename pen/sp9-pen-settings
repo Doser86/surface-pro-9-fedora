@@ -1,0 +1,31 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# sp9-pen-settings – choose what the pen's top button does (click / double click / hold).
+CONF="$HOME/.config/sp9-pen.conf"
+[ -r "$CONF" ] && . "$CONF"
+CLICK="${CLICK:-screenshot}"; DOUBLE="${DOUBLE:-overview}"; HOLD="${HOLD:-krunner}"
+T="Surface Pen – top button"
+pick() { # $1=label $2=current -> echoes new value
+  local v
+  v="$(kdialog --title "$T" --radiolist "$1" \
+      screenshot "Screenshot of an area (to clipboard)" "$([ "$2" = screenshot ] && echo on || echo off)" \
+      overview "Show all windows (Overview)" "$([ "$2" = overview ] && echo on || echo off)" \
+      show-desktop "Show desktop" "$([ "$2" = show-desktop ] && echo on || echo off)" \
+      krunner "Search / run (KRunner)" "$([ "$2" = krunner ] && echo on || echo off)" \
+      play-pause "Play / pause media" "$([ "$2" = play-pause ] && echo on || echo off)" \
+      app "Open an app …" "$([[ "$2" == app:* ]] && echo on || echo off)" \
+      cmd "Run a command …" "$([[ "$2" == cmd:* ]] && echo on || echo off)" \
+      nothing "Nothing" "$([ "$2" = nothing ] && echo on || echo off)")" || { echo "$2"; return; }
+  case "$v" in
+    app) local f; f="$(kdialog --title "$T" --getopenfilename /usr/share/applications '*.desktop')" \
+           && echo "app:$f" || echo "$2" ;;
+    cmd) local c; c="$(kdialog --title "$T" --inputbox "Command to run:" "${2#cmd:}")" \
+           && echo "cmd:$c" || echo "$2" ;;
+    *) echo "$v" ;;
+  esac
+}
+CLICK="$(pick "Single click:" "$CLICK")"
+DOUBLE="$(pick "Double click:" "$DOUBLE")"
+HOLD="$(pick "Press and hold:" "$HOLD")"
+printf 'CLICK=%q\nDOUBLE=%q\nHOLD=%q\n' "$CLICK" "$DOUBLE" "$HOLD" > "$CONF"
+kdialog --title "$T" --passivepopup "Saved. Click: $CLICK · Double: $DOUBLE · Hold: $HOLD" 5

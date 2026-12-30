@@ -4,7 +4,7 @@
 #   1st run (normal Fedora kernel): surface kernel, camera fix, battery tweaks, optional apps, Secure Boot key.
 #   reboot  -> blue "MOK" screen: Enroll MOK -> Continue -> Yes -> your one-time password -> Reboot
 #   2nd run (surface kernel):       camera test + back camera, TPM disk unlock (if the disk is encrypted).
-# Single parts:  ./install.sh camera | battery | tpm | apps     Undo: ./uninstall.sh
+# Single parts:  ./install.sh camera | battery | pen | tpm | apps     Undo: ./uninstall.sh
 set -uo pipefail
 cd "$(dirname "$0")"
 LOG="$HOME/surface-pro-9-fedora.log"; export LOG
@@ -41,6 +41,7 @@ enroll_keys() {
 case "${1:-auto}" in
   camera)  if running_surface; then mod_camera_finish; else mod_camera_build; NEED_MOK=no; enroll_keys; fi; exit 0 ;;
   battery) mod_battery; exit 0 ;;
+  pen)     mod_pen; exit 0 ;;
   tpm)     running_surface || die "Boot the surface kernel first."; mod_tpm; exit 0 ;;
   apps)    mod_apps; exit 0 ;;
 esac
@@ -50,6 +51,7 @@ if ! running_surface; then
   mod_kernel
   mod_camera_build
   mod_battery
+  mod_pen
   [ -f "$STATE/apps-done" ] || { ask "Install optional apps (codecs, Chrome, Teams/Outlook, ChatGPT, Claude)?" && mod_apps; }
   NEED_MOK=no; enroll_keys
   sudo touch "$STATE/step1-done"

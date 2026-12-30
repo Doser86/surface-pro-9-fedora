@@ -26,7 +26,7 @@ cd surface-pro-9-fedora-main
 
 Then choose **"Surface front camera"** in your browser or video-call app.
 
-Run single parts later with `./install.sh camera | battery | tpm | apps`. Undo everything with `./uninstall.sh`.
+Run single parts later with `./install.sh camera | battery | pen | tpm | apps`. Undo everything with `./uninstall.sh`.
 
 **Before you start:** in Surface UEFI (hold *Volume Up* + power) turn **Secured-core off** and set Secure Boot to
 **"Microsoft & 3rd party CA"**, otherwise the Surface will not boot Linux from USB.
@@ -43,6 +43,8 @@ Run single parts later with `./install.sh camera | battery | tpm | apps`. Undo e
 | Camera in Firefox | should work (normal V4L2 webcam) | ⚠️ not tested yet |
 | Battery: 60 Hz on battery / 120 Hz on charger | KDE `kscreen-doctor`, switches on charger change | ✅ tested |
 | Battery: PCI runtime PM (touch/pen excluded) | `sp9-power`, re-applied by udev | ⚠️ new |
+| Pen top button (Bluetooth) | click / double click / hold → your choice (app menu → *Surface Pen button*); sends Meta+F20 / F19 / F18 | ✅ keys verified, mapping new |
+| Pen side button | KDE *Drawing Tablet* settings | ✅ built into KDE |
 | TPM unlock | `systemd-cryptenroll` with PCR 7, passphrase kept as fallback | ✅ enrolled — boot without passphrase being confirmed |
 | One combined installer | built from the steps above | ⚠️ the steps were tested one by one; the combined script is new — please report issues |
 | Optional apps | codecs, Chrome, Teams & Outlook web apps, ChatGPT, Claude | ✅ tested |
@@ -64,6 +66,14 @@ Three separate problems had to be solved, and they were found by measuring each 
    It listens for v4l2loopback's *client usage* event, so the real camera — and its privacy LED — is only on
    while an app is actually streaming. The 32 raw "Intel IPU6 ISYS Capture" nodes, which never give a picture,
    are hidden from normal apps.
+
+## Pen
+
+Pair the **Surface Slim Pen 2** in *System Settings → Bluetooth* (hold the top button 5–7 s until the light blinks).
+The top button then sends **Meta+F20** (click), **Meta+F19** (double click) and **Meta+F18** (hold).
+Open **Surface Pen button** from the app menu to choose what each one does: area screenshot, all windows,
+show desktop, search, play/pause, open any app, run any command, or nothing.
+The side button is set in *System Settings → Drawing Tablet*.
 
 ## Battery
 

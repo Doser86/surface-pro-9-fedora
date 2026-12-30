@@ -1,0 +1,25 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# sp9-pen-action click|double|hold – runs what you chose for the Surface Slim Pen 2 top button.
+# The pen sends Meta+F20 (click), Meta+F19 (double click), Meta+F18 (press and hold) over Bluetooth.
+CONF="$HOME/.config/sp9-pen.conf"
+[ -r "$CONF" ] && . "$CONF"
+case "${1:-}" in
+  click)  A="${CLICK:-screenshot}" ;;
+  double) A="${DOUBLE:-overview}" ;;
+  hold)   A="${HOLD:-krunner}" ;;
+  *) exit 1 ;;
+esac
+kwin() { gdbus call --session --dest org.kde.kglobalaccel --object-path /component/kwin \
+           --method org.kde.kglobalaccel.Component.invokeShortcut "$1" >/dev/null; }
+case "$A" in
+  screenshot) if [ -x "$HOME/.local/bin/bazzite-skjermbilde" ]; then exec "$HOME/.local/bin/bazzite-skjermbilde"
+              else exec spectacle -r -b -c -n; fi ;;
+  overview)     kwin Overview ;;
+  show-desktop) kwin "Show Desktop" ;;
+  krunner)      exec krunner ;;
+  play-pause)   exec playerctl play-pause ;;
+  nothing)      exit 0 ;;
+  app:*)        exec kioclient exec "${A#app:}" ;;
+  cmd:*)        exec bash -c "${A#cmd:}" ;;
+esac

@@ -18,6 +18,8 @@ sudo rm -f /etc/systemd/system/sp9-power.service /usr/local/sbin/sp9-power /etc/
 systemctl --user disable --now sp9-refresh-rate.service 2>/dev/null
 rm -f ~/.config/systemd/user/sp9-refresh-rate.service ~/.local/bin/sp9-refresh-rate
 ok "Battery tweaks removed"
+rm -f ~/.local/bin/sp9-pen-action ~/.local/bin/sp9-pen-settings ~/.local/share/applications/sp9-pen-*.desktop
+ok "Pen button setup removed"
 sudo rm -f /etc/opt/chrome/policies/managed/surface-m365-apps.json
 sudo systemctl daemon-reload; sudo udevadm control --reload; sudo udevadm trigger -s video4linux
 if ask "Also remove the TPM unlock (passphrase at every boot again)?"; then
